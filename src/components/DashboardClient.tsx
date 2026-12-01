@@ -682,11 +682,6 @@ export function DashboardClient() {
                                     lead.extracted?.company_name ||
                                     "Unknown Sender"}
                                 </span>
-                                {lead.is_duplicate && (
-                                  <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                    Duplicate
-                                  </span>
-                                )}
                                 <span className="text-[11px] text-slate-400">
                                   • {timeAgo(lead.created_at)}
                                 </span>

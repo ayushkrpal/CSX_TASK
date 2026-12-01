@@ -32,9 +32,26 @@ export async function GET(request: Request) {
       REJECTED: 0,
     };
 
+    const pendingWebhookCounts = {
+      accepted: 0,
+      review: 0,
+      rejected: 0,
+      total: 0,
+    };
+
     for (const lead of allLeads) {
       if (lead.status in counts) {
         counts[lead.status] += 1;
+      }
+      if (lead.webhook_status !== "DELIVERED") {
+        pendingWebhookCounts.total += 1;
+        if (lead.status === "AUTO_QUALIFIED" || lead.status === "APPROVED") {
+          pendingWebhookCounts.accepted += 1;
+        } else if (lead.status === "NEEDS_REVIEW") {
+          pendingWebhookCounts.review += 1;
+        } else if (lead.status === "REJECTED") {
+          pendingWebhookCounts.rejected += 1;
+        }
       }
     }
 
@@ -74,6 +91,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       leads: filtered,
       counts,
+      pendingWebhookCounts,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to load leads";

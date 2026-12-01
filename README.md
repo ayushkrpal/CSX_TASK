@@ -17,10 +17,11 @@ A standalone, open-access B2B lead intake, enrichment, and deterministic triage 
 
 ## Testing the Public Webhook (`POST /api/ingest`)
 
-Replace `https://YOUR_LIVE_URL` with your deployed Vercel URL (or `http://localhost:3000` locally):
+- **Live Dashboard:** https://csx-task.vercel.app
+- **Live Public Webhook Endpoint:** `https://csx-task.vercel.app/api/ingest`
 
 ```bash
-curl -X POST https://YOUR_LIVE_URL/api/ingest \
+curl -X POST https://csx-task.vercel.app/api/ingest \
   -H "Content-Type: application/json" \
   -d '{
     "source": "email",
@@ -31,7 +32,7 @@ curl -X POST https://YOUR_LIVE_URL/api/ingest \
 ### Error Validation Example (`400 Bad Request`)
 
 ```bash
-curl -i -X POST https://YOUR_LIVE_URL/api/ingest \
+curl -i -X POST https://csx-task.vercel.app/api/ingest \
   -H "Content-Type: application/json" \
   -d '{"source": "email", "raw_text": "   "}'
 ```

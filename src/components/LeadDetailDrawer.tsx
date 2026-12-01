@@ -449,10 +449,13 @@ export function LeadDetailDrawer({
                     : "Unreachable"}
                 </span>
               </div>
-              <div className="truncate rounded-lg bg-slate-50 px-3 py-2">
-                <span className="text-slate-500">Title: </span>
-                <span className="font-semibold text-slate-800">
-                  {lead.enrichment.website_title || "—"}
+              <div className="sm:col-span-2 rounded-lg bg-slate-50 px-3 py-2.5">
+                <span className="text-slate-500">Website Title: </span>
+                <span className="break-words font-semibold text-slate-800">
+                  {lead.enrichment.website_title ||
+                    (lead.enrichment.website_live
+                      ? "Not exposed by website (protected or dynamic page)"
+                      : "Not available (website unreachable)")}
                 </span>
               </div>
             </div>

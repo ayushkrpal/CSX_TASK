@@ -22,11 +22,55 @@ function decodeBasicHtmlEntities(str: string): string {
     .trim();
 }
 
-function parseTitleFromHtml(html: string): string | null {
-  const match = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (!match || !match[1]) return null;
-  const decoded = decodeBasicHtmlEntities(match[1]);
-  return decoded ? decoded.slice(0, 200) : null;
+const BOT_INTERSTITIAL_TITLES = [
+  "just a moment",
+  "attention required",
+  "checking your browser",
+  "verify you are human",
+  "access denied",
+  "ddos-guard",
+  "robot or human",
+  "one more step",
+  "please wait",
+];
+
+function isBotChallengeTitle(title: string): boolean {
+  const lower = title.trim().toLowerCase();
+  return BOT_INTERSTITIAL_TITLES.some((pattern) => lower.includes(pattern));
+}
+
+function parseTitleFromHtml(html: string): {
+  title: string | null;
+  wasBotInterstitial: boolean;
+} {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const rawTitle = titleMatch?.[1] ? decodeBasicHtmlEntities(titleMatch[1]) : "";
+
+  if (rawTitle) {
+    if (isBotChallengeTitle(rawTitle)) {
+      return { title: null, wasBotInterstitial: true };
+    }
+    return { title: rawTitle.slice(0, 200), wasBotInterstitial: false };
+  }
+
+  // Fallback to OpenGraph / Twitter title meta tags when <title> is empty
+  const ogMatch =
+    html.match(
+      /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i
+    ) ||
+    html.match(
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i
+    ) ||
+    html.match(
+      /<meta[^>]+name=["']twitter:title["'][^>]+content=["']([^"']+)["']/i
+    );
+
+  const metaTitle = ogMatch?.[1] ? decodeBasicHtmlEntities(ogMatch[1]) : "";
+  if (metaTitle && !isBotChallengeTitle(metaTitle)) {
+    return { title: metaTitle.slice(0, 200), wasBotInterstitial: false };
+  }
+
+  return { title: null, wasBotInterstitial: false };
 }
 
 async function readLimitedText(
@@ -45,7 +89,7 @@ async function readLimitedText(
       if (done || !value) break;
       total += value.byteLength;
       result += decoder.decode(value, { stream: true });
-      if (result.toLowerCase().includes("</title>")) {
+      if (result.toLowerCase().includes("</head>")) {
         break;
       }
     }
@@ -130,11 +174,16 @@ async function checkWebsiteLive(domain: string): Promise<{
     const statusCode = response.status;
     const live = statusCode >= 200 && statusCode < 400;
     let title: string | null = null;
+    let interstitialNote: string | undefined;
 
     const contentType = response.headers.get("content-type") || "";
     if (contentType.toLowerCase().includes("text/html")) {
       const html = await readLimitedText(response, MAX_HTML_BYTES);
-      title = parseTitleFromHtml(html);
+      const parsed = parseTitleFromHtml(html);
+      title = parsed.title;
+      if (parsed.wasBotInterstitial) {
+        interstitialNote = `Website ${domain} returned a bot-protection interstitial page (no public <title> exposed).`;
+      }
     } else {
       await response.body?.cancel().catch(() => {});
     }
@@ -143,9 +192,9 @@ async function checkWebsiteLive(domain: string): Promise<{
       live,
       statusCode,
       title,
-      error: live
-        ? undefined
-        : `Website ${domain} responded with HTTP ${statusCode}`,
+      error: !live
+        ? `Website ${domain} responded with HTTP ${statusCode}`
+        : interstitialNote,
     };
   } catch (err) {
     const isAbort =

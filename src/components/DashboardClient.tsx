@@ -827,7 +827,7 @@ export function DashboardClient() {
                 </span>
               </h2>
 
-              {counts.NEEDS_REVIEW > 0 && (
+              {activeFilter === "NEEDS_REVIEW" && counts.NEEDS_REVIEW > 0 && (
                 <button
                   type="button"
                   onClick={() => setReviewModalOpen(true)}

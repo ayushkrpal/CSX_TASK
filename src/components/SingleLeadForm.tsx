@@ -11,6 +11,7 @@ import {
   FileText,
   MessageSquare,
   PhoneCall,
+  X,
 } from "lucide-react";
 import { SAMPLE_PRESETS } from "./presets";
 
@@ -168,7 +169,21 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
           )}
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-2">
+          {rawText.length > 0 && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setRawText("");
+                setFeedback(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
           <button
             type="submit"
             disabled={submitting}

@@ -2,62 +2,44 @@
 
 ## 1. Architecture Overview
 
-The application is a unified **Next.js 15 (App Router, TypeScript)** deployment on **Vercel Free Tier**, backed by **Supabase PostgreSQL** and **Gemini Flash / Groq Free Tier**:
+**LeadFlow** is a unified **Next.js 15 (App Router, TypeScript)** deployment on **Vercel Free Tier**, backed by **Supabase PostgreSQL** and **Gemini Flash / Groq Free Tier**:
 
-```
-[UI Form / Bulk CSV / External POST /api/ingest]
-        │
-        ▼
-  1. Zod Input Validation & SHA-256 Deduplication (Supabase)
-        │
-        ▼
-  2. LLM Extraction (JSON Mode + Model Fallback Chain + Zod Validation + Retry/Fallback)
-        │
-        ▼
-  3. Live Enrichment (Node dns.resolveMx + SSRF-safe 5s HTTP <title> check)
-        │
-        ▼
-  4. Deterministic Triage Engine (AUTO_QUALIFIED | NEEDS_REVIEW | REJECTED)
-        │
-        ▼
-  5. PostgreSQL Persistence + Execution Trace + Outbound Webhook (webhook.site / Discord / Slack)
+```mermaid
+flowchart LR
+    In["UI Form / CSV / POST /api/ingest"] --> V["Zod + SHA-256 Dedup"]
+    V --> LLM["LLM Fallback Chain + Zod"]
+    LLM --> FD["24h Fuzzy Dedup"]
+    FD --> E["Live MX + SSRF HTTP"]
+    E --> T["Deterministic Triage"]
+    T --> DB["Supabase + Trace"]
+    T --> WH["Outbound Webhook"]
+    DB --> UI["Review / Rerun UI"]
 ```
 
-**Why Next.js + Vercel + Supabase:** Avoids Render's 15-minute free-tier cold-start sleep, eliminates frontend/backend CORS complexity, keeps all secrets server-side, and provides native Node.js `dns/promises` for real MX lookups. I intentionally kept routing **deterministic in TypeScript** rather than using an agentic framework (e.g., LangGraph), because triage is a linear flow where routing must be 100% auditable and predictable.
+**Why Next.js + Vercel + Supabase:** Avoids Render's 15-minute free-tier cold starts, keeps all API keys strictly server-side, and provides native Node.js `dns/promises` for real MX lookups. Triage routing is intentionally **deterministic TypeScript** (not an agentic framework like LangGraph) so every routing decision is 100% auditable and predictable.
 
 ---
 
 ## 2. The Four Core Design Decisions
 
-### A. Batch CSV Concurrency & Rate Limits
-- **Decision:** Client-orchestrated worker pool (`CONCURRENCY = 2`, `450ms` inter-row pacing) sending validated rows individually to `POST /api/ingest` (capped at 100 rows / 2MB).
-- **Why:** Processing 25–50 LLM + DNS + HTTP lookups inside one serverless request risks Vercel's 60s timeout and free-tier LLM RPM limits. A 2-worker paced queue avoids timeouts, streams live per-row status, and **isolates malformed/empty rows** cleanly without aborting the batch.
-
-### B. Deduplication Strategy (Two-Stage: Exact + Fuzzy)
-- **Stage 1 (Exact):** Compute a **SHA-256 hash** of normalized `raw_text` (`trim().toLowerCase().replace(/\s+/g, " ")`) and check the indexed `content_hash` column *before* calling the LLM (zero LLM spend on retries/double-clicks/re-uploaded CSVs).
-- **Stage 2 (Fuzzy):** After LLM extraction, check for an existing non-spam lead with the same `(lowercased email, intent)` within the last **24 hours**. If matched, return the existing lead (`200 OK`, `duplicate: true`), append `fuzzy_deduplication_hit` to its trace, and skip re-enrichment and duplicate outbound webhooks—while still allowing a different intent (e.g., `SUPPORT` vs `SALES`) from the same sender.
-
-### C. LLM Reliability & Zero Hallucination
-- **Decision:** Enforce JSON mode (`responseMimeType: "application/json"`), strip markdown fences, normalize `"N/A"`/`""` to `null`, deterministically recompute `missing_fields`, and validate strictly with **Zod**.
-- **Recovery:** Uses an ordered **model fallback chain** (configured Gemini model → Flash-Lite/Flash fallbacks → optional Groq failover) plus a validation-error retry. If all attempts fail or time out (12s `AbortController`), the lead is **never dropped**—a safe fallback (`intent: "UNKNOWN"`, `confidence_score: 0`) is persisted and routed to `NEEDS_REVIEW`.
-
-### D. API Security & Input Hardening
-- **Secrets & DB:** `GEMINI_API_KEY`, `GROQ_API_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are strictly server-only; Supabase RLS is enabled with no permissive `anon` policies.
-- **Input Limits:** `raw_text` is capped at 15,000 chars; invalid JSON or missing/empty/non-string `raw_text` returns `400 Bad Request`.
-- **SSRF Protection:** Both live website enrichment and outbound webhook settings/dispatch pass through `assertSafePublicUrl()`, restricting protocols to `http:`/`https:`, resolving DNS (`dns.lookup(..., { all: true })`), and blocking loopback, private, CGNAT, and cloud metadata (`169.254.169.254`) IPs across manual redirect hops (max 3 hops, 5s timeout, 64KB HTML cap).
+- **A. Batch CSV Concurrency & Rate Limits:** Client-orchestrated worker pool (`CONCURRENCY = 2`, `450ms` pacing, capped at 100 rows / 2MB) sending validated rows individually to `POST /api/ingest`. Processing 25–50 LLM + DNS + HTTP calls inside one serverless request risks Vercel's 60s timeout and free-tier RPM limits; per-row calls stream live progress and **isolate malformed/empty rows** without aborting the batch.
+- **B. Two-Stage Deduplication (Exact + Fuzzy):**
+  - *Stage 1 (Exact):* SHA-256 hash of normalized `raw_text` checked against indexed `content_hash` **before** calling the LLM (zero LLM spend on retries or re-uploaded CSVs).
+  - *Stage 2 (Fuzzy):* Post-extraction check for an existing non-spam lead with the same `(lowercased email, intent)` within **24 hours**. Returns `200 OK` (`duplicate: true`), logs `fuzzy_deduplication_hit`, and skips duplicate enrichment/webhooks while allowing distinct intents (e.g., `SUPPORT` vs `SALES`) from the same sender.
+- **C. LLM Reliability & Zero-Drop Recovery:** Enforces JSON mode, strips markdown fences, normalizes `"N/A"`/`""` to `null`, recomputes `missing_fields`, and validates with **Zod**. Uses an ordered **Gemini model fallback chain** (`gemini-3.5-flash-lite` → `3.5-flash` → `3.1-flash-lite` → `flash-latest`) plus optional **Groq** failover and a schema-error retry. If all providers fail or time out (`12s`), a safe fallback persists the lead to `NEEDS_REVIEW` (`intent: "UNKNOWN"`, `confidence_score: 0`). Operators can separate **LLM API Error** leads in the **Sort Needs Review** modal and recover them in-place via `POST /api/leads/[id]/rerun` (individual **Rerun** or paced **Rerun All**).
+- **D. API Security & Input Hardening:** All LLM and Supabase `service_role` keys are server-only; Supabase RLS is enabled with no permissive `anon` policies. `raw_text` is capped at 15,000 characters (`400 Bad Request` on invalid input). Both website enrichment and outbound webhook settings/dispatch pass through `assertSafePublicUrl()`, restricting schemes to `http:`/`https:`, resolving DNS (`dns.lookup(..., { all: true })`), and blocking loopback, private, CGNAT, and cloud metadata (`169.254.169.254`) IPs across manual redirect hops (max 3 hops, `5s` timeout, `64KB` HTML cap).
 
 ---
 
-## 3. Real Bugs Encountered & Fixed
+## 3. Real Bugs & Failure Modes Encountered and Fixed
 
-1. **Supabase `service_role` Grants & Single-Model Fragility (`df22a33`):** Enabling RLS on fresh Supabase tables without explicit `GRANT ALL ON TABLE ... TO service_role` caused server-side permission errors, and hardcoding a single Gemini model caused failures when a free-tier model hit quota or availability limits. **Fix:** Added explicit `service_role` schema/table grants in `supabase/migrations/001_init.sql` and implemented a multi-model Gemini fallback chain (with optional Groq failover) in `src/lib/extract.ts`.
-2. **Strict Confidence Coercion (`TS18046` & Model Drift):** Raw LLM output occasionally returned percentages (`92`) or `"N/A"` strings. **Fix:** Narrowed numeric coercion in `normalizeRawExtraction()`, scaled `1..100` to `0..1`, and normalized sentinel strings to `null` before Zod validation.
+1. **Supabase `service_role` RLS Grants & Model Availability (`df22a33`):** Enabling RLS on fresh Supabase tables without explicit `GRANT ALL ... TO service_role` caused permission failures, and pinning one Gemini model broke on quota exhaustion. **Fix:** Added explicit `service_role` grants in `001_init.sql` and built the multi-model fallback chain + Groq failover in `src/lib/extract.ts`.
+2. **Cloudflare Interstitial Titles & Live `HTTP 429` Burst (`0a26c19`, `453b99e`):** Live enrichment on bot-protected domains captured `"Just a moment..."` as `website_title`, and a 100-request concurrency stress test triggered 45 upstream Gemini `HTTP 429` fallbacks (`100/100` persisted with `0` crashes). **Fix:** Filtered bot-challenge titles with `og:title` fallback, and added the **Sort Needs Review** breakdown modal plus in-place `POST /api/leads/[id]/rerun` recovery.
 
 ---
 
 ## 4. What I Would Harden Next (With 2 Additional Weeks)
 
-1. **Durable Background Queue:** Move CSV batches and webhook retries onto Upstash QStash or Supabase `pgmq` with exponential backoff so jobs survive tab closes.
-2. **Per-IP Rate Limiting & Signed Webhooks:** Add sliding-window rate limiting (Upstash Redis) on `POST /api/ingest` and HMAC signatures (`X-LeadFlow-Signature`) on outbound webhooks.
-3. **CRM / MCP Integrations & Agentic RAG:** Add `pgvector` RAG against internal ICP/pricing docs for grounded scoring/replies, and connect CRM/Slack MCP servers.
-4. **Automated CI Tests:** Add Vitest unit tests (triage rules, SSRF ranges, Zod normalization) and Playwright E2E tests in GitHub Actions.
+1. **Durable Background Queue:** Move CSV batches, `Rerun All`, and webhook retries onto Upstash QStash or Supabase `pgmq` with exponential backoff so jobs survive tab closes.
+2. **Per-IP Rate Limiting & Signed Webhooks:** Add Upstash Redis sliding-window rate limiting on `POST /api/ingest`, fail-fast circuit breaking on upstream `429`s, and HMAC signatures (`X-LeadFlow-Signature`) on outbound webhooks.
+3. **Automated CI & Evaluation Suite:** Add Vitest unit tests (triage rules, SSRF IP ranges, Zod normalization) and Playwright E2E regression tests in GitHub Actions.

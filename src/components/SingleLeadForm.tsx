@@ -1,7 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Send, Sparkles, CheckCircle2, AlertTriangle } from "lucide-react";
+import {
+  Loader2,
+  Send,
+  Sparkles,
+  CheckCircle2,
+  AlertTriangle,
+  Mail,
+  FileText,
+  MessageSquare,
+  PhoneCall,
+} from "lucide-react";
 import { SAMPLE_PRESETS } from "./presets";
 
 interface SingleLeadFormProps {
@@ -15,6 +25,13 @@ interface IngestFeedback {
   routingReason?: string;
   duplicate?: boolean;
 }
+
+const SOURCE_OPTIONS = [
+  { id: "email", label: "Email", icon: Mail },
+  { id: "form", label: "Contact Form", icon: FileText },
+  { id: "dm", label: "Direct Message", icon: MessageSquare },
+  { id: "transcript", label: "Transcript", icon: PhoneCall },
+] as const;
 
 export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
   const [source, setSource] = useState<string>("email");
@@ -74,70 +91,100 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
 
   return (
     <div className="space-y-4">
+      {/* Sample Presets Bar */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
           <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-          Try a sample:
+          Quick test presets:
         </span>
-        {SAMPLE_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            onClick={() => {
-              setSource(preset.source);
-              setRawText(preset.raw_text);
-              setFeedback(null);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-          >
-            <span>{preset.label}</span>
-            <span className="text-[10px] text-slate-400">({preset.badge})</span>
-          </button>
-        ))}
+        {SAMPLE_PRESETS.map((preset) => {
+          const dotColor =
+            preset.id === "qualified"
+              ? "bg-emerald-500"
+              : preset.id === "review"
+              ? "bg-amber-500"
+              : "bg-rose-500";
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => {
+                setSource(preset.source);
+                setRawText(preset.raw_text);
+                setFeedback(null);
+              }}
+              className="group inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-slate-50/80 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700"
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${dotColor}`} />
+              <span>{preset.label}</span>
+              <span className="text-[11px] text-slate-400 group-hover:text-indigo-500">
+                {preset.badge}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Source Channel
-          </label>
-          <select
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 shadow-xs focus:border-indigo-500 focus:outline-none sm:w-48"
-          >
-            <option value="email">Email</option>
-            <option value="form">Contact Form</option>
-            <option value="dm">Direct Message (DM)</option>
-            <option value="transcript">Call Transcript</option>
-          </select>
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        {/* Source Channel Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-slate-500 mr-1">
+            Source:
+          </span>
+          {SOURCE_OPTIONS.map((opt) => {
+            const Icon = opt.icon;
+            const active = source === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSource(opt.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  active
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
 
-        <textarea
-          rows={4}
-          value={rawText}
-          onChange={(e) => setRawText(e.target.value)}
-          placeholder="Paste unstructured lead text here (messy email, half-filled form, DM, or transcript)..."
-          className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-800 placeholder-slate-400 shadow-xs focus:border-indigo-500 focus:outline-none"
-        />
+        {/* Message Input */}
+        <div className="relative">
+          <textarea
+            rows={4}
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+            placeholder="Paste unstructured lead text here (messy email, half-filled form, DM, or call transcript)..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-sm leading-relaxed text-slate-800 placeholder-slate-400 shadow-inner transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/10"
+          />
+          {rawText.length > 0 && (
+            <span className="pointer-events-none absolute bottom-2.5 right-3 font-mono text-[10px] text-slate-400">
+              {rawText.length} chars
+            </span>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-slate-500">
-            Runs live LLM extraction, DNS/MX &amp; website checks, deterministic routing, and auto-webhook delivery.
+            Runs LLM extraction, live DNS/MX &amp; website checks, exact + fuzzy deduplication, and deterministic routing.
           </p>
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Processing Lead...
+                Analyzing &amp; Triaging...
               </>
             ) : (
               <>
-                <Send className="h-4 w-4" />
+                <Send className="h-3.5 w-3.5" />
                 Ingest &amp; Triage Lead
               </>
             )}
@@ -147,10 +194,10 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
 
       {feedback && (
         <div
-          className={`flex items-start gap-2.5 rounded-lg border p-3 text-sm ${
+          className={`flex items-start gap-3 rounded-xl border p-3.5 text-sm ${
             feedback.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-rose-200 bg-rose-50 text-rose-900"
+              ? "border-emerald-200 bg-emerald-50/80 text-emerald-950"
+              : "border-rose-200 bg-rose-50/80 text-rose-950"
           }`}
         >
           {feedback.type === "success" ? (
@@ -158,17 +205,19 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
           ) : (
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
           )}
-          <div>
-            <div className="font-medium">
-              {feedback.message}{" "}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 font-semibold text-xs">
+              <span>{feedback.message}</span>
               {feedback.status && (
-                <span className="ml-1 rounded bg-white/80 px-1.5 py-0.5 text-xs font-semibold">
+                <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-bold shadow-2xs ring-1 ring-slate-200">
                   {feedback.status}
                 </span>
               )}
             </div>
             {feedback.routingReason && (
-              <p className="mt-0.5 text-xs opacity-90">{feedback.routingReason}</p>
+              <p className="mt-1 text-xs leading-relaxed opacity-85">
+                {feedback.routingReason}
+              </p>
             )}
           </div>
         </div>

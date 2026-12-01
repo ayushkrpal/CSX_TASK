@@ -14,6 +14,17 @@ import {
   FileSpreadsheet,
   Terminal,
   ChevronRight,
+  Send,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+  Sparkles,
+  Clock,
+  ShieldCheck,
+  XCircle,
+  Copy,
+  Check,
+  Layers,
 } from "lucide-react";
 import type { LeadRecord } from "@/lib/schemas";
 import { SingleLeadForm } from "./SingleLeadForm";
@@ -36,6 +47,36 @@ interface StatusCounts {
   REJECTED: number;
 }
 
+interface ToastState {
+  type: "success" | "error" | "info";
+  title: string;
+  detail?: string;
+}
+
+function getInitials(lead: LeadRecord): string {
+  const name =
+    lead.extracted?.contact_name ||
+    lead.extracted?.company_name ||
+    lead.extracted?.email ||
+    "?";
+  const parts = name.trim().split(/[\s@._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
+
+function timeAgo(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
 export function DashboardClient() {
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [counts, setCounts] = useState<StatusCounts>({
@@ -55,13 +96,26 @@ export function DashboardClient() {
   const [selectedLead, setSelectedLead] = useState<LeadRecord | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState<string | null>(null);
-  const [origin, setOrigin] = useState("https://your-app.vercel.app");
+  const [origin, setOrigin] = useState("https://csx-task.vercel.app");
+  const [sendingWebhookIds, setSendingWebhookIds] = useState<Record<string, boolean>>({});
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [copiedCurl, setCopiedCurl] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       setOrigin(window.location.origin);
     }
   }, []);
+
+  const showToast = useCallback((next: ToastState) => {
+    setToast(next);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const fetchLeads = useCallback(async () => {
     setLoading(true);
@@ -106,6 +160,83 @@ export function DashboardClient() {
     fetchSettings();
   }, [fetchSettings]);
 
+  async function handleInstantWebhookSend(
+    e: React.MouseEvent,
+    lead: LeadRecord
+  ) {
+    e.stopPropagation();
+
+    if (!webhookUrl) {
+      showToast({
+        type: "info",
+        title: "No outbound webhook URL configured",
+        detail: "Paste a Discord, Slack, or webhook.site URL in Settings first.",
+      });
+      setSettingsOpen(true);
+      return;
+    }
+
+    if (sendingWebhookIds[lead.id]) return;
+
+    setSendingWebhookIds((prev) => ({ ...prev, [lead.id]: true }));
+    try {
+      const res = await fetch(`/api/leads/${lead.id}/retry-webhook`, {
+        method: "POST",
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showToast({
+          type: "error",
+          title: "Webhook request failed",
+          detail: data.error || `HTTP ${res.status}`,
+        });
+        return;
+      }
+
+      const updated = data.lead as LeadRecord;
+      setLeads((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      if (selectedLead?.id === updated.id) {
+        setSelectedLead(updated);
+      }
+
+      if (updated.webhook_status === "DELIVERED") {
+        const code = updated.webhook_last_response?.status_code;
+        showToast({
+          type: "success",
+          title: "Webhook sent successfully",
+          detail: `${
+            updated.extracted?.contact_name ||
+            updated.extracted?.company_name ||
+            "Lead"
+          } delivered${code ? ` (HTTP ${code})` : ""}.`,
+        });
+      } else {
+        showToast({
+          type: "error",
+          title: "Webhook delivery failed",
+          detail:
+            updated.webhook_last_response?.error ||
+            "Remote endpoint rejected the payload.",
+        });
+      }
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Network error sending webhook",
+        detail: err instanceof Error ? err.message : "Unknown error",
+      });
+    } finally {
+      setSendingWebhookIds((prev) => {
+        const next = { ...prev };
+        delete next[lead.id];
+        return next;
+      });
+    }
+  }
+
   function handleExportCsv() {
     if (leads.length === 0) return;
     const flatRows = leads.map((l) => ({
@@ -149,29 +280,100 @@ export function DashboardClient() {
     fetchLeads();
   }
 
-  const filterTabs: Array<{ id: FilterStatus; label: string }> = [
-    { id: "ALL", label: "All" },
-    { id: "AUTO_QUALIFIED", label: "Auto-Qualified" },
-    { id: "NEEDS_REVIEW", label: "Needs Review" },
-    { id: "APPROVED", label: "Approved" },
-    { id: "REJECTED", label: "Rejected" },
+  const curlSnippet = `curl -X POST ${origin}/api/ingest \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "source": "email",
+    "raw_text": "Hey team, I am Rohan from Linear (rohan@linear.app). Looking to automate our invoice processing ASAP. Budget around $8k, need something live next month."
+  }'`;
+
+  async function handleCopyCurl() {
+    try {
+      await navigator.clipboard.writeText(curlSnippet);
+      setCopiedCurl(true);
+      setTimeout(() => setCopiedCurl(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  const kpiCards: Array<{
+    id: FilterStatus;
+    label: string;
+    count: number;
+    icon: typeof Layers;
+    accent: string;
+    ring: string;
+    iconBg: string;
+  }> = [
+    {
+      id: "ALL",
+      label: "Total Leads",
+      count: counts.ALL,
+      icon: Layers,
+      accent: "text-slate-900",
+      ring: "ring-slate-900/15 bg-white",
+      iconBg: "bg-slate-100 text-slate-700",
+    },
+    {
+      id: "AUTO_QUALIFIED",
+      label: "Auto-Qualified",
+      count: counts.AUTO_QUALIFIED,
+      icon: Sparkles,
+      accent: "text-emerald-700",
+      ring: "ring-emerald-500/40 bg-emerald-50/30",
+      iconBg: "bg-emerald-100/80 text-emerald-700",
+    },
+    {
+      id: "NEEDS_REVIEW",
+      label: "Needs Review",
+      count: counts.NEEDS_REVIEW,
+      icon: Clock,
+      accent: "text-amber-700",
+      ring: "ring-amber-500/40 bg-amber-50/30",
+      iconBg: "bg-amber-100/80 text-amber-700",
+    },
+    {
+      id: "APPROVED",
+      label: "Approved",
+      count: counts.APPROVED,
+      icon: ShieldCheck,
+      accent: "text-teal-700",
+      ring: "ring-teal-500/40 bg-teal-50/30",
+      iconBg: "bg-teal-100/80 text-teal-700",
+    },
+    {
+      id: "REJECTED",
+      label: "Rejected",
+      count: counts.REJECTED,
+      icon: XCircle,
+      accent: "text-rose-700",
+      ring: "ring-rose-500/40 bg-rose-50/30",
+      iconBg: "bg-rose-100/80 text-rose-700",
+    },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+    <div className="min-h-screen text-slate-900">
+      {/* Sticky Top Navbar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-extrabold tracking-tight text-white shadow-sm shadow-indigo-600/25">
               LT
             </div>
             <div>
-              <h1 className="text-base font-bold tracking-tight text-slate-900">
-                LeadTriage Pipeline
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-bold tracking-tight text-slate-900">
+                  LeadTriage
+                </h1>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  Live Pipeline
+                </span>
+              </div>
               <p className="text-xs text-slate-500">
-                Messy Lead Intake • LLM Extraction • Live Enrichment • Triage
+                AI Extraction • Live DNS/HTTP Verification • Deterministic Triage
               </p>
             </div>
           </div>
@@ -180,12 +382,17 @@ export function DashboardClient() {
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium shadow-xs transition ${
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-2xs transition ${
                 webhookUrl
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  ? "border border-emerald-200 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100/80"
+                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  webhookUrl ? "bg-emerald-500" : "bg-slate-300"
+                }`}
+              />
               <Settings className="h-3.5 w-3.5" />
               {webhookUrl ? "Webhook Connected" : "Configure Webhook"}
             </button>
@@ -193,50 +400,98 @@ export function DashboardClient() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Intake Section */}
-        <section className="rounded-xl border border-slate-200 bg-white shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 pt-3">
-            <div className="flex items-center gap-1">
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:py-8">
+        {/* KPI Summary Cards */}
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {kpiCards.map((card) => {
+            const Icon = card.icon;
+            const active = activeFilter === card.id;
+            const pct =
+              counts.ALL > 0 && card.id !== "ALL"
+                ? `${Math.round((card.count / counts.ALL) * 100)}%`
+                : null;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => setActiveFilter(card.id)}
+                className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all ${
+                  active
+                    ? `border-transparent ring-2 shadow-sm ${card.ring}`
+                    : "border-slate-200/80 bg-white hover:border-slate-300 hover:shadow-xs"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500">
+                    {card.label}
+                  </span>
+                  <span
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg ${card.iconBg}`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                  </span>
+                </div>
+                <div className="mt-3 flex items-baseline justify-between">
+                  <span
+                    className={`text-2xl font-bold tracking-tight tabular-nums ${card.accent}`}
+                  >
+                    {card.count}
+                  </span>
+                  {pct && (
+                    <span className="text-[11px] font-medium text-slate-400 tabular-nums">
+                      {pct}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* Intake Panel */}
+        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 px-5 py-3">
+            <div className="inline-flex rounded-xl bg-slate-200/60 p-1">
               <button
                 type="button"
                 onClick={() => setIntakeTab("single")}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                   intakeTab === "single"
-                    ? "border-indigo-600 text-indigo-600"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 <Inbox className="h-3.5 w-3.5" />
-                Single Lead Form
+                Single Lead
               </button>
               <button
                 type="button"
                 onClick={() => setIntakeTab("csv")}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                   intakeTab === "csv"
-                    ? "border-indigo-600 text-indigo-600"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
-                Bulk CSV Upload
+                Bulk CSV
               </button>
               <button
                 type="button"
                 onClick={() => setIntakeTab("api")}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                   intakeTab === "api"
-                    ? "border-indigo-600 text-indigo-600"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5" />
                 Webhook API
               </button>
             </div>
-            <span className="hidden pb-2 text-[11px] font-medium text-emerald-700 sm:inline">
-              Open Access • No Login Required
+
+            <span className="hidden text-[11px] font-medium text-slate-400 sm:inline">
+              Open Access • Real-time ingestion
             </span>
           </div>
 
@@ -248,68 +503,67 @@ export function DashboardClient() {
               <CsvUploader onBatchComplete={fetchLeads} />
             )}
             {intakeTab === "api" && (
-              <div className="space-y-2.5">
-                <p className="text-xs text-slate-600">
-                  Push leads directly from any external system or terminal to{" "}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-indigo-700">
-                    POST {origin}/api/ingest
-                  </code>
-                </p>
-                <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 font-mono text-xs text-slate-100">
-{`curl -X POST ${origin}/api/ingest \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "source": "email",
-    "raw_text": "Hey team, I am Rohan from Stripe (rohan@stripe.com). Looking to automate our invoice processing ASAP. Budget around $8k, need something live next month."
-  }'`}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-600">
+                    Push leads directly from external apps or scripts to{" "}
+                    <code className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/70">
+                      POST {origin}/api/ingest
+                    </code>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyCurl}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    {copiedCurl ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy cURL
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="overflow-x-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100 shadow-inner">
+                  {curlSnippet}
                 </pre>
               </div>
             )}
           </div>
         </section>
 
-        {/* Triage Queue & Dashboard */}
-        <section className="rounded-xl border border-slate-200 bg-white shadow-xs">
-          {/* Filters & Actions Toolbar */}
-          <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {filterTabs.map((tab) => {
-                const active = activeFilter === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveFilter(tab.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                      active
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
-                        active
-                          ? "bg-white/20 text-white"
-                          : "bg-white text-slate-600"
-                      }`}
-                    >
-                      {counts[tab.id]}
-                    </span>
-                  </button>
-                );
-              })}
+        {/* Triage Queue Table */}
+        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+          {/* Toolbar */}
+          <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Triage Queue
+                <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
+                  {leads.length}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                Click any row to inspect trace &amp; edit, or click{" "}
+                <span className="font-semibold text-indigo-600">Send Webhook</span>{" "}
+                directly to dispatch immediately.
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 sm:flex-initial">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search leads..."
-                  className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-none sm:w-52"
+                  placeholder="Search contact, company, email..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/10 sm:w-60"
                 />
               </div>
 
@@ -317,7 +571,7 @@ export function DashboardClient() {
                 type="button"
                 onClick={fetchLeads}
                 title="Refresh leads"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -329,16 +583,16 @@ export function DashboardClient() {
                 type="button"
                 onClick={handleExportCsv}
                 disabled={leads.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-slate-800 disabled:opacity-40"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export CSV ({leads.length})
+                Export CSV
               </button>
             </div>
           </div>
 
           {error && (
-            <div className="m-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+            <div className="m-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800">
               {error}
             </div>
           )}
@@ -346,14 +600,14 @@ export function DashboardClient() {
           {/* Table */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Lead / Contact</th>
-                  <th className="px-4 py-3">Intent &amp; Urgency</th>
-                  <th className="px-4 py-3">Live Verification</th>
+                  <th className="px-5 py-3">Lead &amp; Summary</th>
+                  <th className="px-4 py-3">Signal</th>
+                  <th className="px-4 py-3">Verification</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Webhook</th>
-                  <th className="px-4 py-3 text-right">Inspect</th>
+                  <th className="px-4 py-3">Webhook Action</th>
+                  <th className="px-4 py-3 text-right">Trace</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -361,128 +615,244 @@ export function DashboardClient() {
                   <tr>
                     <td
                       colSpan={6}
-                      className="px-4 py-12 text-center text-sm text-slate-500"
+                      className="px-5 py-16 text-center text-sm text-slate-500"
                     >
-                      Loading leads from database...
+                      <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-indigo-500" />
+                      Loading leads from Supabase...
                     </td>
                   </tr>
                 ) : leads.length === 0 ? (
                   <tr>
                     <td
                       colSpan={6}
-                      className="px-4 py-12 text-center text-sm text-slate-500"
+                      className="px-5 py-16 text-center text-sm text-slate-500"
                     >
-                      No leads found for this view. Try submitting one of the
-                      sample presets above!
+                      No leads match this filter yet. Try one of the quick presets above!
                     </td>
                   </tr>
                 ) : (
-                  leads.map((lead) => (
-                    <tr
-                      key={lead.id}
-                      onClick={() => setSelectedLead(lead)}
-                      className="cursor-pointer transition hover:bg-indigo-50/40"
-                    >
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">
-                          {lead.extracted?.contact_name ||
-                            lead.extracted?.company_name ||
-                            "Unknown Sender"}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {lead.extracted?.email || "No email"} •{" "}
-                          {lead.extracted?.company_name || "No company"}
-                        </div>
-                        <div className="mt-0.5 line-clamp-1 max-w-md text-xs text-slate-400">
-                          {lead.extracted?.summary || lead.raw_text}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                            {lead.extracted?.intent || "UNKNOWN"}
-                          </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              lead.extracted?.urgency === "HIGH"
-                                ? "bg-rose-100 text-rose-700"
-                                : lead.extracted?.urgency === "MEDIUM"
-                                ? "bg-amber-100 text-amber-700"
-                                : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {lead.extracted?.urgency || "LOW"}
-                          </span>
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-500">
-                          Conf:{" "}
-                          {Math.round(
-                            (lead.extracted?.confidence_score || 0) * 100
-                          )}
-                          % • {lead.source}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-col gap-1 text-xs">
-                          <span
-                            className={`inline-flex items-center gap-1 ${
-                              lead.enrichment?.domain_valid
-                                ? "text-emerald-700"
-                                : "text-slate-400"
-                            }`}
-                          >
-                            <Mail className="h-3.5 w-3.5" />
-                            {lead.enrichment?.domain_valid
-                              ? lead.enrichment?.is_free_email
-                                ? "Free Email"
-                                : "MX Verified"
-                              : "No MX"}
-                          </span>
-                          <span
-                            className={`inline-flex items-center gap-1 ${
-                              lead.enrichment?.website_live
-                                ? "text-emerald-700"
-                                : "text-slate-400"
-                            }`}
-                          >
-                            <Globe className="h-3.5 w-3.5" />
-                            {lead.enrichment?.website_live
-                              ? `Site Live (${lead.enrichment.website_status_code})`
-                              : "Site Unverified"}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusPill status={lead.status} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium ${
-                            lead.webhook_status === "DELIVERED"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : lead.webhook_status === "FAILED"
-                              ? "bg-rose-50 text-rose-700"
-                              : "bg-slate-100 text-slate-500"
-                          }`}
+                  leads.map((lead) => {
+                    const confPct = Math.round(
+                      (lead.extracted?.confidence_score || 0) * 100
+                    );
+                    const isSending = Boolean(sendingWebhookIds[lead.id]);
+                    return (
+                      <tr
+                        key={lead.id}
+                        onClick={() => setSelectedLead(lead)}
+                        className="group cursor-pointer transition-colors hover:bg-indigo-50/35"
+                      >
+                        {/* Lead & Summary */}
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-start gap-3">
+                            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-slate-100 to-slate-200/80 text-xs font-bold text-slate-700 ring-1 ring-slate-200/80">
+                              {getInitials(lead)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-slate-900">
+                                  {lead.extracted?.contact_name ||
+                                    lead.extracted?.company_name ||
+                                    "Unknown Sender"}
+                                </span>
+                                {lead.is_duplicate && (
+                                  <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    Dup Hit
+                                  </span>
+                                )}
+                                <span className="text-[11px] text-slate-400">
+                                  • {timeAgo(lead.created_at)}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-xs text-slate-500">
+                                {lead.extracted?.email || "No email"}
+                                {lead.extracted?.company_name && (
+                                  <span className="text-slate-400">
+                                    {" "}
+                                    • {lead.extracted.company_name}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 line-clamp-1 max-w-md text-xs text-slate-400">
+                                {lead.extracted?.summary || lead.raw_text}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Signal (Intent, Urgency, Confidence) */}
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              {lead.extracted?.intent || "UNKNOWN"}
+                            </span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                lead.extracted?.urgency === "HIGH"
+                                  ? "bg-rose-100 text-rose-700"
+                                  : lead.extracted?.urgency === "MEDIUM"
+                                  ? "bg-amber-100 text-amber-700"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              {lead.extracted?.urgency || "LOW"}
+                            </span>
+                          </div>
+                          <div className="mt-2 flex items-center gap-2">
+                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full rounded-full ${
+                                  confPct >= 75
+                                    ? "bg-emerald-500"
+                                    : confPct >= 45
+                                    ? "bg-amber-500"
+                                    : "bg-rose-400"
+                                }`}
+                                style={{ width: `${confPct}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                              {confPct}%
+                            </span>
+                            <span className="text-[10px] uppercase text-slate-400">
+                              {lead.source}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Live Verification */}
+                        <td className="px-4 py-3.5">
+                          <div className="flex flex-col gap-1.5 text-xs">
+                            <span
+                              className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                                lead.enrichment?.domain_valid
+                                  ? lead.enrichment?.is_free_email
+                                    ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200/70"
+                                    : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70"
+                                  : "bg-slate-50 text-slate-400 ring-1 ring-slate-200/70"
+                              }`}
+                            >
+                              <Mail className="h-3 w-3" />
+                              {lead.enrichment?.domain_valid
+                                ? lead.enrichment?.is_free_email
+                                  ? "Free Email"
+                                  : "MX Verified"
+                                : "No MX"}
+                            </span>
+                            <span
+                              className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                                lead.enrichment?.website_live
+                                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70"
+                                  : "bg-slate-50 text-slate-400 ring-1 ring-slate-200/70"
+                              }`}
+                            >
+                              <Globe className="h-3 w-3" />
+                              {lead.enrichment?.website_live
+                                ? `Live (${lead.enrichment.website_status_code})`
+                                : "Unverified"}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Triage Status */}
+                        <td className="px-4 py-3.5">
+                          <StatusPill status={lead.status} />
+                        </td>
+
+                        {/* Interactive Webhook Action Button */}
+                        <td
+                          className="px-4 py-3.5"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <Webhook className="h-3 w-3" />
-                          {lead.webhook_status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className="inline-flex items-center gap-0.5 text-xs font-medium text-indigo-600">
-                          Trace
-                          <ChevronRight className="h-4 w-4" />
-                        </span>
-                      </td>
-                    </tr>
-                  ))
+                          {lead.webhook_status === "DELIVERED" ? (
+                            <button
+                              type="button"
+                              disabled={isSending}
+                              onClick={(e) =>
+                                handleInstantWebhookSend(e, lead)
+                              }
+                              title="Click to re-send webhook"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
+                            >
+                              {isSending ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              )}
+                              {isSending ? "Sending..." : "Delivered"}
+                            </button>
+                          ) : lead.webhook_status === "FAILED" ? (
+                            <button
+                              type="button"
+                              disabled={isSending}
+                              onClick={(e) =>
+                                handleInstantWebhookSend(e, lead)
+                              }
+                              title="Webhook failed — click to retry now"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 shadow-2xs transition hover:bg-rose-100 active:scale-[0.98] disabled:opacity-60"
+                            >
+                              {isSending ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <RefreshCw className="h-3.5 w-3.5" />
+                              )}
+                              {isSending ? "Retrying..." : "Failed · Retry"}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isSending}
+                              onClick={(e) =>
+                                handleInstantWebhookSend(e, lead)
+                              }
+                              title="Click to send this lead to your outbound webhook immediately"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/90 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-600 hover:text-white active:scale-[0.98] disabled:opacity-60"
+                            >
+                              {isSending ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Send className="h-3 w-3" />
+                              )}
+                              {isSending ? "Sending..." : "Send Webhook"}
+                            </button>
+                          )}
+                        </td>
+
+                        {/* Inspect */}
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 transition group-hover:bg-indigo-100/70 group-hover:text-indigo-700">
+                            Inspect
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
         </section>
       </main>
+
+      {/* Floating Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-xl shadow-slate-900/10 backdrop-blur-md">
+          {toast.type === "success" ? (
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+          ) : toast.type === "error" ? (
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+          ) : (
+            <Webhook className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" />
+          )}
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-slate-900">{toast.title}</div>
+            {toast.detail && (
+              <p className="mt-0.5 text-xs text-slate-600">{toast.detail}</p>
+            )}
+          </div>
+        </div>
+      )}
 
       <LeadDetailDrawer
         lead={selectedLead}
@@ -494,7 +864,14 @@ export function DashboardClient() {
         open={settingsOpen}
         initialUrl={webhookUrl}
         onClose={() => setSettingsOpen(false)}
-        onSaved={(url) => setWebhookUrl(url)}
+        onSaved={(url) => {
+          setWebhookUrl(url);
+          showToast({
+            type: "success",
+            title: url ? "Outbound webhook saved" : "Outbound webhook cleared",
+            detail: url || undefined,
+          });
+        }}
       />
     </div>
   );

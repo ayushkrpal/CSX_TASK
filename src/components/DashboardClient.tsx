@@ -25,11 +25,18 @@ import {
   Copy,
   Check,
   Layers,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 import type { LeadRecord } from "@/lib/schemas";
 import { SingleLeadForm } from "./SingleLeadForm";
 import { CsvUploader } from "./CsvUploader";
 import { SettingsModal } from "./SettingsModal";
+import {
+  NeedsReviewModal,
+  isRateLimitReviewLead,
+  type ReviewSubFilter,
+} from "./NeedsReviewModal";
 import {
   LeadDetailDrawer,
   StatusPill,
@@ -101,6 +108,9 @@ export function DashboardClient() {
   const [drawerSection, setDrawerSection] = useState<DrawerSection>("top");
   const [drawerNonce, setDrawerNonce] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [reviewSubFilter, setReviewSubFilter] =
+    useState<ReviewSubFilter>("all");
 
   function openLeadDrawer(lead: LeadRecord, section: DrawerSection) {
     setSelectedLead(lead);
@@ -367,9 +377,18 @@ export function DashboardClient() {
     }
   }
 
+  const displayedLeads =
+    activeFilter === "NEEDS_REVIEW" && reviewSubFilter !== "all"
+      ? leads.filter((lead) =>
+          reviewSubFilter === "rate_limit"
+            ? isRateLimitReviewLead(lead)
+            : !isRateLimitReviewLead(lead)
+        )
+      : leads;
+
   function handleExportCsv() {
-    if (leads.length === 0) return;
-    const flatRows = leads.map((l) => ({
+    if (displayedLeads.length === 0) return;
+    const flatRows = displayedLeads.map((l) => ({
       lead_id: l.id,
       created_at: l.created_at,
       status: l.status,
@@ -540,7 +559,12 @@ export function DashboardClient() {
               <button
                 key={card.id}
                 type="button"
-                onClick={() => setActiveFilter(card.id)}
+                onClick={() => {
+                  setActiveFilter(card.id);
+                  if (card.id !== "NEEDS_REVIEW") {
+                    setReviewSubFilter("all");
+                  }
+                }}
                 className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all ${
                   active
                     ? `border-transparent ring-2 shadow-sm ${card.ring}`
@@ -684,12 +708,47 @@ export function DashboardClient() {
         <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
           {/* Toolbar */}
           <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-sm font-bold text-slate-900">
-              Triage Queue
-              <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
-                {leads.length}
-              </span>
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-900">
+                Triage Queue
+                <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
+                  {displayedLeads.length}
+                </span>
+              </h2>
+
+              {counts.NEEDS_REVIEW > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setReviewModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  Sort Needs Review
+                </button>
+              )}
+
+              {activeFilter === "NEEDS_REVIEW" && reviewSubFilter !== "all" && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
+                    reviewSubFilter === "rate_limit"
+                      ? "bg-rose-50 text-rose-700 ring-rose-600/20"
+                      : "bg-amber-50 text-amber-800 ring-amber-600/20"
+                  }`}
+                >
+                  {reviewSubFilter === "rate_limit"
+                    ? "Gemini API Limit"
+                    : "Needs Human Review"}
+                  <button
+                    type="button"
+                    onClick={() => setReviewSubFilter("all")}
+                    className="ml-0.5 rounded-full p-0.5 hover:bg-black/5"
+                    title="Clear Needs Review sub-filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 sm:flex-initial">
@@ -718,7 +777,7 @@ export function DashboardClient() {
               <button
                 type="button"
                 onClick={handleExportCsv}
-                disabled={leads.length === 0}
+                disabled={displayedLeads.length === 0}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-slate-800 disabled:opacity-40"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -817,7 +876,7 @@ export function DashboardClient() {
                       Loading leads from Supabase...
                     </td>
                   </tr>
-                ) : leads.length === 0 ? (
+                ) : displayedLeads.length === 0 ? (
                   <tr>
                     <td
                       colSpan={6}
@@ -827,7 +886,7 @@ export function DashboardClient() {
                     </td>
                   </tr>
                 ) : (
-                  leads.map((lead) => {
+                  displayedLeads.map((lead) => {
                     const confPct = Math.round(
                       (lead.extracted?.confidence_score || 0) * 100
                     );
@@ -1069,6 +1128,19 @@ export function DashboardClient() {
         focusNonce={drawerNonce}
         onClose={() => setSelectedLead(null)}
         onLeadUpdated={handleLeadUpdated}
+      />
+
+      <NeedsReviewModal
+        open={reviewModalOpen}
+        initialFilter={
+          activeFilter === "NEEDS_REVIEW" ? reviewSubFilter : "all"
+        }
+        onClose={() => setReviewModalOpen(false)}
+        onApplyFilter={(nextFilter) => {
+          setActiveFilter("NEEDS_REVIEW");
+          setReviewSubFilter(nextFilter);
+        }}
+        onInspectLead={(lead) => openLeadDrawer(lead, "top")}
       />
 
       <SettingsModal

@@ -128,11 +128,18 @@ function normalizeRawExtraction(parsed: unknown): unknown {
   };
 }
 
-async function callGemini(userPrompt: string): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY not configured");
+const DEFAULT_GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-flash-latest",
+];
 
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+async function callGeminiModel(
+  apiKey: string,
+  model: string,
+  userPrompt: string
+): Promise<string> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -164,7 +171,9 @@ async function callGemini(userPrompt: string): Promise<string> {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`Gemini API HTTP ${res.status}: ${errText.slice(0, 200)}`);
+      throw new Error(
+        `Gemini (${model}) HTTP ${res.status}: ${errText.slice(0, 200)}`
+      );
     }
 
     const data = (await res.json()) as {
@@ -175,12 +184,39 @@ async function callGemini(userPrompt: string): Promise<string> {
 
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!text) {
-      throw new Error("Gemini returned empty response text");
+      throw new Error(`Gemini (${model}) returned empty response text`);
     }
     return text;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function callGemini(
+  userPrompt: string
+): Promise<{ text: string; model: string }> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("GEMINI_API_KEY not configured");
+
+  const preferred = process.env.GEMINI_MODEL?.trim();
+  const candidates = Array.from(
+    new Set([
+      ...(preferred ? [preferred] : []),
+      ...DEFAULT_GEMINI_MODELS,
+    ])
+  );
+
+  let lastErr: Error = new Error("All Gemini models failed");
+  for (const model of candidates) {
+    try {
+      const text = await callGeminiModel(apiKey, model, userPrompt);
+      return { text, model };
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  throw lastErr;
 }
 
 async function callGroq(userPrompt: string): Promise<string> {
@@ -242,8 +278,8 @@ async function invokeConfiguredLlm(
 
   if (hasGemini) {
     try {
-      const text = await callGemini(prompt);
-      return { text, provider: `gemini:${process.env.GEMINI_MODEL || "gemini-2.5-flash"}` };
+      const { text, model } = await callGemini(prompt);
+      return { text, provider: `gemini:${model}` };
     } catch (geminiErr) {
       if (hasGroq) {
         const text = await callGroq(prompt);

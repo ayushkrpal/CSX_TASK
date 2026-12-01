@@ -37,3 +37,7 @@ ON CONFLICT (id) DO NOTHING;
 -- Enable Row Level Security (no permissive anon policies; server uses service_role)
 ALTER TABLE public.leads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL ON TABLE public.leads TO service_role;
+GRANT ALL ON TABLE public.app_settings TO service_role;

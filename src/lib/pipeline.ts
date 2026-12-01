@@ -118,6 +118,69 @@ export async function runLeadPipeline(
     },
   });
 
+  // 2.5 Fuzzy Deduplication (same normalized email + intent within 24 hours)
+  const normalizedEmail = extractionOutcome.extracted.email
+    ?.trim()
+    .toLowerCase();
+
+  if (
+    !extractionOutcome.failed &&
+    normalizedEmail &&
+    extractionOutcome.extracted.intent !== "SPAM"
+  ) {
+    const windowStartIso = new Date(
+      Date.now() - 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    const { data: fuzzyMatch, error: fuzzyErr } = await supabase
+      .from("leads")
+      .select("*")
+      .gte("created_at", windowStartIso)
+      .ilike("extracted->>email", normalizedEmail)
+      .eq("extracted->>intent", extractionOutcome.extracted.intent)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!fuzzyErr && fuzzyMatch) {
+      const existing = fuzzyMatch as LeadRecord;
+      const updatedTrace: TraceEntry[] = [
+        ...(Array.isArray(existing.trace) ? existing.trace : []),
+        {
+          step: "fuzzy_deduplication_hit",
+          status: "warn",
+          timestamp: new Date().toISOString(),
+          duration_ms: Date.now() - startedAt,
+          message: `Fuzzy duplicate detected (matched email "${normalizedEmail}" + intent "${extractionOutcome.extracted.intent}" within 24h from source "${input.source}"). Returned existing lead without re-enrichment or duplicate webhook.`,
+          details: {
+            matched_email: normalizedEmail,
+            matched_intent: extractionOutcome.extracted.intent,
+            incoming_source: input.source,
+          },
+        },
+      ];
+
+      await supabase
+        .from("leads")
+        .update({
+          trace: updatedTrace,
+          is_duplicate: true,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", existing.id);
+
+      return {
+        lead_id: existing.id,
+        status: existing.status,
+        extracted: existing.extracted,
+        enrichment: existing.enrichment,
+        routing_reason: existing.routing_reason,
+        duplicate: true,
+        webhook_status: existing.webhook_status,
+      };
+    }
+  }
+
   // 3. Live External Enrichment (skip for clear SPAM to avoid hitting malicious links)
   const enrichStart = Date.now();
   let enrichment: EnrichmentResult;

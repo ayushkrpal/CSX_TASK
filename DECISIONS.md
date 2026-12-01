@@ -33,9 +33,9 @@ The application is a unified **Next.js 15 (App Router, TypeScript)** deployment 
 - **Decision:** Client-orchestrated worker pool (`CONCURRENCY = 2`, `450ms` inter-row pacing) sending validated rows individually to `POST /api/ingest` (capped at 100 rows / 2MB).
 - **Why:** Processing 25–50 LLM + DNS + HTTP lookups inside one serverless request risks Vercel's 60s timeout and free-tier LLM RPM limits. A 2-worker paced queue avoids timeouts, streams live per-row status, and **isolates malformed/empty rows** cleanly without aborting the batch.
 
-### B. Deduplication Strategy
-- **Decision:** Compute a **SHA-256 hash** of normalized `raw_text` (`trim().toLowerCase().replace(/\s+/g, " ")`) and query the indexed `content_hash` column *before* calling the LLM.
-- **Why:** Catches accidental double-clicks, webhook retries, and re-uploaded CSVs with zero wasted LLM tokens or duplicate outbound webhooks (`200 OK`, `duplicate: true`, logged in `trace`). *Trade-off:* differently worded follow-ups from the same email are preserved as separate leads in v1.
+### B. Deduplication Strategy (Two-Stage: Exact + Fuzzy)
+- **Stage 1 (Exact):** Compute a **SHA-256 hash** of normalized `raw_text` (`trim().toLowerCase().replace(/\s+/g, " ")`) and check the indexed `content_hash` column *before* calling the LLM (zero LLM spend on retries/double-clicks/re-uploaded CSVs).
+- **Stage 2 (Fuzzy):** After LLM extraction, check for an existing non-spam lead with the same `(lowercased email, intent)` within the last **24 hours**. If matched, return the existing lead (`200 OK`, `duplicate: true`), append `fuzzy_deduplication_hit` to its trace, and skip re-enrichment and duplicate outbound webhooks—while still allowing a different intent (e.g., `SUPPORT` vs `SALES`) from the same sender.
 
 ### C. LLM Reliability & Zero Hallucination
 - **Decision:** Enforce JSON mode (`responseMimeType: "application/json"`), strip markdown fences, normalize `"N/A"`/`""` to `null`, deterministically recompute `missing_fields`, and validate strictly with **Zod**.
@@ -59,5 +59,5 @@ The application is a unified **Next.js 15 (App Router, TypeScript)** deployment 
 
 1. **Durable Background Queue:** Move CSV batches and webhook retries onto Upstash QStash or Supabase `pgmq` with exponential backoff so jobs survive tab closes.
 2. **Per-IP Rate Limiting & Signed Webhooks:** Add sliding-window rate limiting (Upstash Redis) on `POST /api/ingest` and HMAC signatures (`X-LeadTriage-Signature`) on outbound webhooks.
-3. **Fuzzy Deduplication & CRM / MCP Integrations:** Detect near-duplicates by `(email, intent)` within 24h, add `pgvector` RAG against internal ICP/pricing docs, and connect CRM/Slack MCP servers.
+3. **CRM / MCP Integrations & Agentic RAG:** Add `pgvector` RAG against internal ICP/pricing docs for grounded scoring/replies, and connect CRM/Slack MCP servers.
 4. **Automated CI Tests:** Add Vitest unit tests (triage rules, SSRF ranges, Zod normalization) and Playwright E2E tests in GitHub Actions.

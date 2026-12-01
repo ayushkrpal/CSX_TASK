@@ -272,9 +272,6 @@ export function CsvUploader({ onBatchComplete }: CsvUploaderProps) {
                 external_id
               </code>
             </p>
-            <p className="mt-1 text-[11px] text-slate-400">
-              Controlled concurrency ({CONCURRENCY} parallel, {PACING_DELAY_MS}ms pacing) • Malformed rows isolated cleanly
-            </p>
           </div>
         </div>
 

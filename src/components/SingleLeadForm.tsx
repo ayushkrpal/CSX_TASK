@@ -168,10 +168,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">
-            Runs LLM extraction, live DNS/MX &amp; website checks, exact + fuzzy deduplication, and deterministic routing.
-          </p>
+        <div className="flex justify-end">
           <button
             type="submit"
             disabled={submitting}

@@ -30,7 +30,11 @@ import type { LeadRecord } from "@/lib/schemas";
 import { SingleLeadForm } from "./SingleLeadForm";
 import { CsvUploader } from "./CsvUploader";
 import { SettingsModal } from "./SettingsModal";
-import { LeadDetailDrawer, StatusPill } from "./LeadDetailDrawer";
+import {
+  LeadDetailDrawer,
+  StatusPill,
+  type DrawerSection,
+} from "./LeadDetailDrawer";
 
 type FilterStatus =
   | "ALL"
@@ -94,7 +98,15 @@ export function DashboardClient() {
     "single"
   );
   const [selectedLead, setSelectedLead] = useState<LeadRecord | null>(null);
+  const [drawerSection, setDrawerSection] = useState<DrawerSection>("top");
+  const [drawerNonce, setDrawerNonce] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  function openLeadDrawer(lead: LeadRecord, section: DrawerSection) {
+    setSelectedLead(lead);
+    setDrawerSection(section);
+    setDrawerNonce((n) => n + 1);
+  }
   const [webhookUrl, setWebhookUrl] = useState<string | null>(null);
   const [origin, setOrigin] = useState("https://csx-task.vercel.app");
   const [sendingWebhookIds, setSendingWebhookIds] = useState<Record<string, boolean>>({});
@@ -359,23 +371,12 @@ export function DashboardClient() {
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-extrabold tracking-tight text-white shadow-sm shadow-indigo-600/25">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-extrabold tracking-tight text-white shadow-sm shadow-indigo-600/25">
               LT
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-slate-900">
-                  LeadTriage
-                </h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Live Pipeline
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">
-                AI Extraction • Live DNS/HTTP Verification • Deterministic Triage
-              </p>
-            </div>
+            <h1 className="text-base font-bold tracking-tight text-slate-900">
+              LeadTriage
+            </h1>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -489,10 +490,6 @@ export function DashboardClient() {
                 Webhook API
               </button>
             </div>
-
-            <span className="hidden text-[11px] font-medium text-slate-400 sm:inline">
-              Open Access • Real-time ingestion
-            </span>
           </div>
 
           <div className="p-5">
@@ -541,19 +538,12 @@ export function DashboardClient() {
         <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
           {/* Toolbar */}
           <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Triage Queue
-                <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
-                  {leads.length}
-                </span>
-              </h2>
-              <p className="text-xs text-slate-500">
-                Click any row to inspect trace &amp; edit, or click{" "}
-                <span className="font-semibold text-indigo-600">Send Webhook</span>{" "}
-                directly to dispatch immediately.
-              </p>
-            </div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Triage Queue
+              <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
+                {leads.length}
+              </span>
+            </h2>
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 sm:flex-initial">
@@ -639,10 +629,10 @@ export function DashboardClient() {
                     return (
                       <tr
                         key={lead.id}
-                        onClick={() => setSelectedLead(lead)}
+                        onClick={() => openLeadDrawer(lead, "top")}
                         className="group cursor-pointer transition-colors hover:bg-indigo-50/35"
                       >
-                        {/* Lead & Summary */}
+                        {/* Lead & Summary -> opens top */}
                         <td className="px-5 py-3.5">
                           <div className="flex items-start gap-3">
                             <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-slate-100 to-slate-200/80 text-xs font-bold text-slate-700 ring-1 ring-slate-200/80">
@@ -680,8 +670,15 @@ export function DashboardClient() {
                           </div>
                         </td>
 
-                        {/* Signal (Intent, Urgency, Confidence) */}
-                        <td className="px-4 py-3.5">
+                        {/* Signal (Intent, Urgency, Confidence) -> opens top of card */}
+                        <td
+                          className="px-4 py-3.5 transition-colors hover:bg-indigo-100/30"
+                          title="Open top of lead details"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openLeadDrawer(lead, "top");
+                          }}
+                        >
                           <div className="flex items-center gap-1.5">
                             <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                               {lead.extracted?.intent || "UNKNOWN"}
@@ -720,8 +717,15 @@ export function DashboardClient() {
                           </div>
                         </td>
 
-                        {/* Live Verification */}
-                        <td className="px-4 py-3.5">
+                        {/* Live Verification -> jumps directly to Live External Enrichment */}
+                        <td
+                          className="px-4 py-3.5 transition-colors hover:bg-indigo-100/30"
+                          title="Jump to Live External Enrichment"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openLeadDrawer(lead, "enrichment");
+                          }}
+                        >
                           <div className="flex flex-col gap-1.5 text-xs">
                             <span
                               className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium ${
@@ -754,8 +758,15 @@ export function DashboardClient() {
                           </div>
                         </td>
 
-                        {/* Triage Status */}
-                        <td className="px-4 py-3.5">
+                        {/* Triage Status -> jumps to Review / Status Actions */}
+                        <td
+                          className="px-4 py-3.5 transition-colors hover:bg-indigo-100/30"
+                          title="Jump to Review & Status Actions"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openLeadDrawer(lead, "status");
+                          }}
+                        >
                           <StatusPill status={lead.status} />
                         </td>
 
@@ -772,7 +783,7 @@ export function DashboardClient() {
                                 handleInstantWebhookSend(e, lead)
                               }
                               title="Click to re-send webhook"
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
                             >
                               {isSending ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -789,7 +800,7 @@ export function DashboardClient() {
                                 handleInstantWebhookSend(e, lead)
                               }
                               title="Webhook failed — click to retry now"
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 shadow-2xs transition hover:bg-rose-100 active:scale-[0.98] disabled:opacity-60"
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 shadow-2xs transition hover:bg-rose-100 active:scale-[0.98] disabled:opacity-60"
                             >
                               {isSending ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -806,7 +817,7 @@ export function DashboardClient() {
                                 handleInstantWebhookSend(e, lead)
                               }
                               title="Click to send this lead to your outbound webhook immediately"
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/90 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-600 hover:text-white active:scale-[0.98] disabled:opacity-60"
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50/90 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-600 hover:text-white active:scale-[0.98] disabled:opacity-60"
                             >
                               {isSending ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -818,8 +829,15 @@ export function DashboardClient() {
                           )}
                         </td>
 
-                        {/* Inspect */}
-                        <td className="px-4 py-3.5 text-right">
+                        {/* Inspect -> jumps straight to bottom Execution Trace */}
+                        <td
+                          className="px-4 py-3.5 text-right transition-colors hover:bg-indigo-100/30"
+                          title="Jump to Execution Trace"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openLeadDrawer(lead, "trace");
+                          }}
+                        >
                           <span className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 transition group-hover:bg-indigo-100/70 group-hover:text-indigo-700">
                             Inspect
                             <ChevronRight className="h-3.5 w-3.5" />
@@ -856,6 +874,8 @@ export function DashboardClient() {
 
       <LeadDetailDrawer
         lead={selectedLead}
+        focusSection={drawerSection}
+        focusNonce={drawerNonce}
         onClose={() => setSelectedLead(null)}
         onLeadUpdated={handleLeadUpdated}
       />

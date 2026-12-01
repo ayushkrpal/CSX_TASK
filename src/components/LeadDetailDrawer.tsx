@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   X,
   CheckCircle2,
@@ -18,14 +18,20 @@ import {
 } from "lucide-react";
 import type { ExtractedLead, LeadRecord } from "@/lib/schemas";
 
+export type DrawerSection = "top" | "status" | "enrichment" | "trace";
+
 interface LeadDetailDrawerProps {
   lead: LeadRecord | null;
+  focusSection?: DrawerSection;
+  focusNonce?: number;
   onClose: () => void;
   onLeadUpdated: (updated: LeadRecord) => void;
 }
 
 export function LeadDetailDrawer({
   lead,
+  focusSection = "top",
+  focusNonce = 0,
   onClose,
   onLeadUpdated,
 }: LeadDetailDrawerProps) {
@@ -34,6 +40,12 @@ export function LeadDetailDrawer({
     "approve" | "reject" | "retry" | null
   >(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<DrawerSection | null>(null);
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLElement>(null);
+  const enrichmentRef = useRef<HTMLElement>(null);
+  const traceRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (lead) {
@@ -43,6 +55,41 @@ export function LeadDetailDrawer({
       setForm(null);
     }
   }, [lead]);
+
+  useEffect(() => {
+    if (!lead) return;
+    const timer = setTimeout(() => {
+      if (focusSection === "top") {
+        scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (focusSection === "enrichment") {
+        enrichmentRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      } else if (focusSection === "status") {
+        statusRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      } else if (focusSection === "trace") {
+        traceRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }
+      if (focusSection !== "top") {
+        setHighlighted(focusSection);
+      } else {
+        setHighlighted(null);
+      }
+    }, 60);
+
+    const clearHighlight = setTimeout(() => setHighlighted(null), 1600);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(clearHighlight);
+    };
+  }, [lead, focusSection, focusNonce]);
 
   if (!lead || !form) return null;
 
@@ -153,7 +200,10 @@ export function LeadDetailDrawer({
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 space-y-6 overflow-y-auto scroll-smooth px-6 py-5"
+        >
           {actionError && (
             <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
@@ -181,8 +231,15 @@ export function LeadDetailDrawer({
             </pre>
           </section>
 
-          {/* Extracted Fields */}
-          <section className="space-y-3 rounded-xl border border-slate-200/80 p-4">
+          {/* Extracted Fields & Human Review Actions */}
+          <section
+            ref={statusRef}
+            className={`space-y-3 rounded-xl border p-4 transition-all ${
+              highlighted === "status"
+                ? "border-indigo-400 ring-2 ring-indigo-500/20 bg-indigo-50/20"
+                : "border-slate-200/80"
+            }`}
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Structured Extraction{" "}
@@ -339,7 +396,14 @@ export function LeadDetailDrawer({
           </section>
 
           {/* Live Enrichment */}
-          <section className="space-y-3 rounded-xl border border-slate-200/80 p-4">
+          <section
+            ref={enrichmentRef}
+            className={`space-y-3 rounded-xl border p-4 transition-all ${
+              highlighted === "enrichment"
+                ? "border-indigo-400 ring-2 ring-indigo-500/20 bg-indigo-50/20"
+                : "border-slate-200/80"
+            }`}
+          >
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Live External Enrichment
             </h3>
@@ -472,7 +536,14 @@ export function LeadDetailDrawer({
           </section>
 
           {/* Execution Trace Timeline */}
-          <section className="space-y-3">
+          <section
+            ref={traceRef}
+            className={`space-y-3 rounded-xl p-1 transition-all ${
+              highlighted === "trace"
+                ? "ring-2 ring-indigo-500/25 bg-indigo-50/20 p-3"
+                : ""
+            }`}
+          >
             <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <Clock className="h-3.5 w-3.5" />
               Execution Trace (Audit Log)
@@ -553,22 +624,22 @@ function FieldInput({
 export function StatusPill({ status }: { status: LeadRecord["status"] }) {
   const styles: Record<LeadRecord["status"], { pill: string; dot: string; label: string }> = {
     AUTO_QUALIFIED: {
-      pill: "bg-emerald-50 text-emerald-700 ring-emerald-200/80",
+      pill: "bg-emerald-50 text-emerald-700 border-emerald-200/90",
       dot: "bg-emerald-500",
       label: "Auto-Qualified",
     },
     APPROVED: {
-      pill: "bg-teal-50 text-teal-700 ring-teal-200/80",
+      pill: "bg-teal-50 text-teal-700 border-teal-200/90",
       dot: "bg-teal-500",
       label: "Approved",
     },
     NEEDS_REVIEW: {
-      pill: "bg-amber-50 text-amber-800 ring-amber-200/80",
+      pill: "bg-amber-50/90 text-amber-800 border-amber-200/90",
       dot: "bg-amber-500",
       label: "Needs Review",
     },
     REJECTED: {
-      pill: "bg-rose-50 text-rose-700 ring-rose-200/80",
+      pill: "bg-rose-50 text-rose-700 border-rose-200/90",
       dot: "bg-rose-500",
       label: "Rejected",
     },
@@ -576,9 +647,9 @@ export function StatusPill({ status }: { status: LeadRecord["status"] }) {
   const cfg = styles[status];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${cfg.pill}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-semibold leading-none ${cfg.pill}`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${cfg.dot}`} />
       {cfg.label}
     </span>
   );

@@ -111,6 +111,13 @@ export function DashboardClient() {
   const LIVE_API_ORIGIN = "https://csx-task.vercel.app";
   const [origin, setOrigin] = useState(LIVE_API_ORIGIN);
   const [sendingWebhookIds, setSendingWebhookIds] = useState<Record<string, boolean>>({});
+  const [bulkSendingGroup, setBulkSendingGroup] = useState<
+    "accepted" | "review" | "rejected" | null
+  >(null);
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -252,6 +259,111 @@ export function DashboardClient() {
         delete next[lead.id];
         return next;
       });
+    }
+  }
+
+  async function handleBulkWebhookSend(
+    group: "accepted" | "review" | "rejected"
+  ) {
+    if (!webhookUrl) {
+      showToast({
+        type: "info",
+        title: "No outbound webhook URL configured",
+        detail: "Paste a Discord, Slack, or webhook.site URL in Settings first.",
+      });
+      setSettingsOpen(true);
+      return;
+    }
+
+    if (bulkSendingGroup) return;
+
+    const groupLabel =
+      group === "accepted"
+        ? "accepted"
+        : group === "review"
+        ? "under review"
+        : "rejected";
+
+    setBulkSendingGroup(group);
+    setBulkProgress(null);
+
+    try {
+      const res = await fetch("/api/leads", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to load leads for bulk webhook.");
+      }
+
+      const allLeads = (data.leads || []) as LeadRecord[];
+      const targets = allLeads.filter((lead) => {
+        if (group === "accepted") {
+          return lead.status === "AUTO_QUALIFIED" || lead.status === "APPROVED";
+        }
+        if (group === "review") {
+          return lead.status === "NEEDS_REVIEW";
+        }
+        return lead.status === "REJECTED";
+      });
+
+      if (targets.length === 0) {
+        showToast({
+          type: "info",
+          title: `No ${groupLabel} leads to send`,
+          detail: "There are currently no leads in this category.",
+        });
+        return;
+      }
+
+      setBulkProgress({ done: 0, total: targets.length });
+      let delivered = 0;
+      let failed = 0;
+
+      for (let i = 0; i < targets.length; i++) {
+        const lead = targets[i];
+        try {
+          const sendRes = await fetch(`/api/leads/${lead.id}/retry-webhook`, {
+            method: "POST",
+          });
+          const sendData = await sendRes.json();
+          if (sendRes.ok && sendData.lead?.webhook_status === "DELIVERED") {
+            delivered++;
+          } else {
+            failed++;
+          }
+        } catch {
+          failed++;
+        }
+
+        setBulkProgress({ done: i + 1, total: targets.length });
+
+        // Pace requests gently to avoid Discord/Slack webhook rate limits
+        if (i < targets.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+      }
+
+      await fetchLeads();
+
+      showToast({
+        type: failed === 0 ? "success" : delivered > 0 ? "info" : "error",
+        title:
+          failed === 0
+            ? `Sent all ${delivered} ${groupLabel} leads`
+            : `Sent ${delivered} of ${targets.length} ${groupLabel} leads`,
+        detail:
+          failed > 0
+            ? `${failed} delivery attempt${failed === 1 ? "" : "s"} failed — check the Inspector trace for details.`
+            : "All payloads delivered to your configured webhook.",
+      });
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: `Failed to send ${groupLabel} webhooks`,
+        detail: err instanceof Error ? err.message : "Unknown error",
+      });
+    } finally {
+      setBulkSendingGroup(null);
+      setBulkProgress(null);
     }
   }
 
@@ -611,6 +723,66 @@ export function DashboardClient() {
               >
                 <Download className="h-3.5 w-3.5" />
                 Export CSV
+              </button>
+            </div>
+          </div>
+
+          {/* Bulk Webhook Dispatch Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/50 px-5 py-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+              <Webhook className="h-3.5 w-3.5 text-indigo-500" />
+              Bulk Send Webhooks:
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={
+                  Boolean(bulkSendingGroup) ||
+                  counts.AUTO_QUALIFIED + counts.APPROVED === 0
+                }
+                onClick={() => handleBulkWebhookSend("accepted")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {bulkSendingGroup === "accepted" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3 w-3" />
+                )}
+                {bulkSendingGroup === "accepted" && bulkProgress
+                  ? `Sending ${bulkProgress.done}/${bulkProgress.total}...`
+                  : `Send Accepted (${counts.AUTO_QUALIFIED + counts.APPROVED})`}
+              </button>
+
+              <button
+                type="button"
+                disabled={Boolean(bulkSendingGroup) || counts.NEEDS_REVIEW === 0}
+                onClick={() => handleBulkWebhookSend("review")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {bulkSendingGroup === "review" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3 w-3" />
+                )}
+                {bulkSendingGroup === "review" && bulkProgress
+                  ? `Sending ${bulkProgress.done}/${bulkProgress.total}...`
+                  : `Send Under Review (${counts.NEEDS_REVIEW})`}
+              </button>
+
+              <button
+                type="button"
+                disabled={Boolean(bulkSendingGroup) || counts.REJECTED === 0}
+                onClick={() => handleBulkWebhookSend("rejected")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/90 px-3 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {bulkSendingGroup === "rejected" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3 w-3" />
+                )}
+                {bulkSendingGroup === "rejected" && bulkProgress
+                  ? `Sending ${bulkProgress.done}/${bulkProgress.total}...`
+                  : `Send Rejected (${counts.REJECTED})`}
               </button>
             </div>
           </div>

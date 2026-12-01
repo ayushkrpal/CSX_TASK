@@ -163,7 +163,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
           />
           {rawText.length > 0 && (
             <span className="pointer-events-none absolute bottom-2.5 right-3 font-mono text-[10px] text-slate-400">
-              {rawText.length} chars
+              {rawText.length} characters
             </span>
           )}
         </div>

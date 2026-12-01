@@ -177,7 +177,7 @@ export function LeadDetailDrawer({
               )}
               {lead.is_duplicate && (
                 <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                  Duplicate Hit
+                  Duplicate
                 </span>
               )}
             </div>
@@ -250,7 +250,7 @@ export function LeadDetailDrawer({
                 )}
               </h3>
               <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">
-                Conf: {Math.round((lead.extracted.confidence_score || 0) * 100)}%
+                Confidence: {Math.round((lead.extracted.confidence_score || 0) * 100)}%
               </span>
             </div>
 

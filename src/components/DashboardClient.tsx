@@ -684,7 +684,7 @@ export function DashboardClient() {
                                 </span>
                                 {lead.is_duplicate && (
                                   <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                    Dup Hit
+                                    Duplicate
                                   </span>
                                 )}
                                 <span className="text-[11px] text-slate-400">
@@ -751,7 +751,9 @@ export function DashboardClient() {
                               }`}
                             >
                               <Mail className="h-3 w-3" />
-                              {lead.enrichment?.domain_valid ? "MX Valid" : "No MX"}
+                              {lead.enrichment?.domain_valid
+                                ? "Domain Valid"
+                                : "Invalid Domain"}
                             </span>
                             <span
                               className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${
@@ -766,7 +768,7 @@ export function DashboardClient() {
                                 ? "No Email"
                                 : lead.enrichment?.is_free_email
                                 ? "Free Email"
-                                : "Work Email"}
+                                : "Business Email"}
                             </span>
                             <span
                               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${
@@ -777,8 +779,8 @@ export function DashboardClient() {
                             >
                               <Globe className="h-3 w-3" />
                               {lead.enrichment?.website_live
-                                ? `Site ${lead.enrichment.website_status_code}`
-                                : "No Site"}
+                                ? `Website Live (${lead.enrichment.website_status_code})`
+                                : "No Website"}
                             </span>
                           </div>
                         </td>

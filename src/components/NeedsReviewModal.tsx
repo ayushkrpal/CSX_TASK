@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   X,
   AlertTriangle,
@@ -9,12 +9,13 @@ import {
   SlidersHorizontal,
   Loader2,
   Layers,
+  RotateCcw,
 } from "lucide-react";
 import type { LeadRecord } from "@/lib/schemas";
 
-export type ReviewSubFilter = "all" | "human_review" | "rate_limit";
+export type ReviewSubFilter = "all" | "human_review" | "llm_error";
 
-export function isRateLimitReviewLead(lead: LeadRecord): boolean {
+export function isLlmApiErrorLead(lead: LeadRecord): boolean {
   if (lead.status !== "NEEDS_REVIEW") return false;
   if (
     lead.routing_reason.toLowerCase().includes("llm extraction failed") ||
@@ -24,14 +25,20 @@ export function isRateLimitReviewLead(lead: LeadRecord): boolean {
   ) {
     return true;
   }
-  return (
-    Array.isArray(lead.trace) &&
-    lead.trace.some(
-      (t) =>
-        t.step === "llm_extraction" &&
-        (t.status === "error" || /429|quota|rate limit/i.test(t.message || ""))
-    )
-  );
+  if (Array.isArray(lead.trace)) {
+    const extractionSteps = lead.trace.filter(
+      (t) => t.step === "llm_extraction"
+    );
+    const latest = extractionSteps[extractionSteps.length - 1];
+    if (
+      latest &&
+      (latest.status === "error" ||
+        /429|quota|rate limit/i.test(latest.message || ""))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 interface NeedsReviewModalProps {
@@ -40,6 +47,7 @@ interface NeedsReviewModalProps {
   onClose: () => void;
   onApplyFilter: (filter: ReviewSubFilter) => void;
   onInspectLead: (lead: LeadRecord) => void;
+  onLeadsChanged: () => void;
 }
 
 export function NeedsReviewModal({
@@ -48,48 +56,133 @@ export function NeedsReviewModal({
   onClose,
   onApplyFilter,
   onInspectLead,
+  onLeadsChanged,
 }: NeedsReviewModalProps) {
   const [selectedTab, setSelectedTab] =
     useState<ReviewSubFilter>(initialFilter);
   const [reviewLeads, setReviewLeads] = useState<LeadRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [rerunningIds, setRerunningIds] = useState<Record<string, boolean>>({});
+  const [rerunningAll, setRerunningAll] = useState(false);
+  const [rerunAllProgress, setRerunAllProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const loadReviewLeads = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/leads?status=NEEDS_REVIEW", {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      setReviewLeads(Array.isArray(data.leads) ? data.leads : []);
+    } catch {
+      setReviewLeads([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     setSelectedTab(initialFilter);
-
-    let cancelled = false;
-    setLoading(true);
-    fetch("/api/leads?status=NEEDS_REVIEW", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
-        if (!cancelled) {
-          setReviewLeads(Array.isArray(data.leads) ? data.leads : []);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setReviewLeads([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, initialFilter]);
+    setStatusMessage(null);
+    loadReviewLeads();
+  }, [open, initialFilter, loadReviewLeads]);
 
   if (!open) return null;
 
-  const rateLimitLeads = reviewLeads.filter(isRateLimitReviewLead);
-  const humanReviewLeads = reviewLeads.filter((l) => !isRateLimitReviewLead(l));
+  const llmErrorLeads = reviewLeads.filter(isLlmApiErrorLead);
+  const humanReviewLeads = reviewLeads.filter((l) => !isLlmApiErrorLead(l));
 
   const visibleLeads =
-    selectedTab === "rate_limit"
-      ? rateLimitLeads
+    selectedTab === "llm_error"
+      ? llmErrorLeads
       : selectedTab === "human_review"
       ? humanReviewLeads
       : reviewLeads;
+
+  async function handleRerunSingle(lead: LeadRecord) {
+    if (rerunningIds[lead.id] || rerunningAll) return;
+    setRerunningIds((prev) => ({ ...prev, [lead.id]: true }));
+    setStatusMessage(null);
+    try {
+      const res = await fetch(`/api/leads/${lead.id}/rerun`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (res.ok && data.lead) {
+        const updated = data.lead as LeadRecord;
+        setReviewLeads((prev) =>
+          updated.status === "NEEDS_REVIEW"
+            ? prev.map((item) => (item.id === updated.id ? updated : item))
+            : prev.filter((item) => item.id !== updated.id)
+        );
+        setStatusMessage(
+          data.extraction_failed
+            ? "Rerun still hit an LLM API error — try again shortly."
+            : `Lead reprocessed cleanly (${updated.status}).`
+        );
+        onLeadsChanged();
+      } else {
+        setStatusMessage(data.error || "Rerun failed.");
+      }
+    } catch {
+      setStatusMessage("Network error while rerunning lead.");
+    } finally {
+      setRerunningIds((prev) => {
+        const next = { ...prev };
+        delete next[lead.id];
+        return next;
+      });
+    }
+  }
+
+  async function handleRerunAll() {
+    if (rerunningAll || llmErrorLeads.length === 0) return;
+    const targets = [...llmErrorLeads];
+    setRerunningAll(true);
+    setStatusMessage(null);
+    setRerunAllProgress({ done: 0, total: targets.length });
+
+    let recovered = 0;
+    let stillFailed = 0;
+
+    for (let i = 0; i < targets.length; i++) {
+      const lead = targets[i];
+      try {
+        const res = await fetch(`/api/leads/${lead.id}/rerun`, {
+          method: "POST",
+        });
+        const data = await res.json();
+        if (res.ok && data.lead && !data.extraction_failed) {
+          recovered++;
+        } else {
+          stillFailed++;
+        }
+      } catch {
+        stillFailed++;
+      }
+
+      setRerunAllProgress({ done: i + 1, total: targets.length });
+
+      if (i < targets.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+
+    await loadReviewLeads();
+    onLeadsChanged();
+    setRerunningAll(false);
+    setRerunAllProgress(null);
+    setStatusMessage(
+      stillFailed === 0
+        ? `Reran all ${recovered} leads successfully.`
+        : `Recovered ${recovered} of ${targets.length} leads (${stillFailed} still hit an LLM API error).`
+    );
+  }
 
   return (
     <div
@@ -111,7 +204,7 @@ export function NeedsReviewModal({
                 Sort Needs Review Leads
               </h2>
               <p className="text-xs text-slate-500">
-                Separate actual review leads from Gemini API rate-limit errors.
+                Separate actual review leads from LLM API errors.
               </p>
             </div>
           </div>
@@ -168,24 +261,30 @@ export function NeedsReviewModal({
 
           <button
             type="button"
-            onClick={() => setSelectedTab("rate_limit")}
+            onClick={() => setSelectedTab("llm_error")}
             className={`rounded-xl border p-3 text-left transition ${
-              selectedTab === "rate_limit"
+              selectedTab === "llm_error"
                 ? "border-rose-500 bg-rose-50/50 ring-2 ring-rose-500/20"
                 : "border-slate-200 bg-white hover:border-rose-300"
             }`}
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-rose-800">
-                Gemini API Limit
+                LLM API Error
               </span>
               <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
             </div>
             <div className="mt-1.5 text-xl font-bold text-rose-700 tabular-nums">
-              {rateLimitLeads.length}
+              {llmErrorLeads.length}
             </div>
           </button>
         </div>
+
+        {statusMessage && (
+          <div className="border-b border-indigo-100 bg-indigo-50/70 px-5 py-2 text-xs font-medium text-indigo-800">
+            {statusMessage}
+          </div>
+        )}
 
         {/* Separated Leads Preview List */}
         <div className="flex-1 overflow-y-auto p-4">
@@ -201,7 +300,8 @@ export function NeedsReviewModal({
           ) : (
             <div className="space-y-2">
               {visibleLeads.map((lead) => {
-                const isLimit = isRateLimitReviewLead(lead);
+                const isError = isLlmApiErrorLead(lead);
+                const isRerunning = Boolean(rerunningIds[lead.id]);
                 return (
                   <div
                     key={lead.id}
@@ -217,32 +317,51 @@ export function NeedsReviewModal({
                         </span>
                         <span
                           className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
-                            isLimit
+                            isError
                               ? "bg-rose-50 text-rose-700 ring-rose-600/20"
                               : "bg-amber-50 text-amber-800 ring-amber-600/20"
                           }`}
                         >
-                          {isLimit ? "Gemini API Limit" : "Needs Human Review"}
+                          {isError ? "LLM API Error" : "Needs Human Review"}
                         </span>
                       </div>
                       <p className="mt-1 truncate text-xs text-slate-500">
-                        {isLimit
+                        {isError
                           ? lead.raw_text
                           : lead.routing_reason || lead.extracted?.summary}
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onInspectLead(lead);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
-                    >
-                      Inspect
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {/* Individual Rerun button appears ONLY in LLM API Error view */}
+                      {selectedTab === "llm_error" && (
+                        <button
+                          type="button"
+                          disabled={isRerunning || rerunningAll}
+                          onClick={() => handleRerunSingle(lead)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-600 hover:text-white disabled:opacity-50"
+                        >
+                          {isRerunning ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <RotateCcw className="h-3 w-3" />
+                          )}
+                          {isRerunning ? "Rerunning..." : "Rerun"}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onInspectLead(lead);
+                        }}
+                        className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                      >
+                        Inspect
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -251,11 +370,30 @@ export function NeedsReviewModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-5 py-3">
           <span className="text-xs text-slate-500">
             Showing {visibleLeads.length} of {reviewLeads.length} leads
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Rerun All button appears ONLY in LLM API Error view */}
+            {selectedTab === "llm_error" && llmErrorLeads.length > 0 && (
+              <button
+                type="button"
+                disabled={rerunningAll}
+                onClick={handleRerunAll}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-rose-700 disabled:opacity-60"
+              >
+                {rerunningAll ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                )}
+                {rerunningAll && rerunAllProgress
+                  ? `Rerunning ${rerunAllProgress.done}/${rerunAllProgress.total}...`
+                  : `Rerun All (${llmErrorLeads.length})`}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onClose}

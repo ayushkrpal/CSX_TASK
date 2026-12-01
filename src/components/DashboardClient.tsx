@@ -27,6 +27,7 @@ import {
   Layers,
   SlidersHorizontal,
   X,
+  RotateCcw,
 } from "lucide-react";
 import type { LeadRecord } from "@/lib/schemas";
 import { SingleLeadForm } from "./SingleLeadForm";
@@ -34,7 +35,7 @@ import { CsvUploader } from "./CsvUploader";
 import { SettingsModal } from "./SettingsModal";
 import {
   NeedsReviewModal,
-  isRateLimitReviewLead,
+  isLlmApiErrorLead,
   type ReviewSubFilter,
 } from "./NeedsReviewModal";
 import {
@@ -121,6 +122,12 @@ export function DashboardClient() {
   const LIVE_API_ORIGIN = "https://csx-task.vercel.app";
   const [origin, setOrigin] = useState(LIVE_API_ORIGIN);
   const [sendingWebhookIds, setSendingWebhookIds] = useState<Record<string, boolean>>({});
+  const [rerunningIds, setRerunningIds] = useState<Record<string, boolean>>({});
+  const [rerunningAll, setRerunningAll] = useState(false);
+  const [rerunAllProgress, setRerunAllProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [bulkSendingGroup, setBulkSendingGroup] = useState<
     "accepted" | "review" | "rejected" | null
   >(null);
@@ -377,14 +384,118 @@ export function DashboardClient() {
     }
   }
 
+  const showingLlmErrorList =
+    activeFilter === "NEEDS_REVIEW" && reviewSubFilter === "llm_error";
+
   const displayedLeads =
     activeFilter === "NEEDS_REVIEW" && reviewSubFilter !== "all"
       ? leads.filter((lead) =>
-          reviewSubFilter === "rate_limit"
-            ? isRateLimitReviewLead(lead)
-            : !isRateLimitReviewLead(lead)
+          reviewSubFilter === "llm_error"
+            ? isLlmApiErrorLead(lead)
+            : !isLlmApiErrorLead(lead)
         )
       : leads;
+
+  async function handleRerunSingleLead(
+    e: React.MouseEvent,
+    lead: LeadRecord
+  ) {
+    e.stopPropagation();
+    if (rerunningIds[lead.id] || rerunningAll) return;
+
+    setRerunningIds((prev) => ({ ...prev, [lead.id]: true }));
+    try {
+      const res = await fetch(`/api/leads/${lead.id}/rerun`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast({
+          type: "error",
+          title: "Rerun failed",
+          detail: data.error || `HTTP ${res.status}`,
+        });
+        return;
+      }
+
+      const updated = data.lead as LeadRecord;
+      if (selectedLead?.id === updated.id) {
+        setSelectedLead(updated);
+      }
+      await fetchLeads();
+
+      showToast({
+        type: data.extraction_failed ? "error" : "success",
+        title: data.extraction_failed
+          ? "Still hit an LLM API error"
+          : "Lead reprocessed",
+        detail: data.extraction_failed
+          ? "Try rerunning again in a moment."
+          : `New status: ${updated.status}`,
+      });
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Network error during rerun",
+        detail: err instanceof Error ? err.message : "Unknown error",
+      });
+    } finally {
+      setRerunningIds((prev) => {
+        const next = { ...prev };
+        delete next[lead.id];
+        return next;
+      });
+    }
+  }
+
+  async function handleRerunAllLlmErrors() {
+    if (rerunningAll || displayedLeads.length === 0) return;
+    const targets = [...displayedLeads];
+    setRerunningAll(true);
+    setRerunAllProgress({ done: 0, total: targets.length });
+
+    let recovered = 0;
+    let stillFailed = 0;
+
+    for (let i = 0; i < targets.length; i++) {
+      const lead = targets[i];
+      try {
+        const res = await fetch(`/api/leads/${lead.id}/rerun`, {
+          method: "POST",
+        });
+        const data = await res.json();
+        if (res.ok && data.lead && !data.extraction_failed) {
+          recovered++;
+        } else {
+          stillFailed++;
+        }
+      } catch {
+        stillFailed++;
+      }
+
+      setRerunAllProgress({ done: i + 1, total: targets.length });
+
+      if (i < targets.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+
+    await fetchLeads();
+    setRerunningAll(false);
+    setRerunAllProgress(null);
+
+    showToast({
+      type: stillFailed === 0 ? "success" : recovered > 0 ? "info" : "error",
+      title:
+        stillFailed === 0
+          ? `Reran all ${recovered} leads`
+          : `Recovered ${recovered} of ${targets.length} leads`,
+      detail:
+        stillFailed > 0
+          ? `${stillFailed} still hit an LLM API error.`
+          : "All LLM API error leads were reprocessed.",
+    });
+  }
 
   function handleExportCsv() {
     if (displayedLeads.length === 0) return;
@@ -730,13 +841,13 @@ export function DashboardClient() {
               {activeFilter === "NEEDS_REVIEW" && reviewSubFilter !== "all" && (
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
-                    reviewSubFilter === "rate_limit"
+                    reviewSubFilter === "llm_error"
                       ? "bg-rose-50 text-rose-700 ring-rose-600/20"
                       : "bg-amber-50 text-amber-800 ring-amber-600/20"
                   }`}
                 >
-                  {reviewSubFilter === "rate_limit"
-                    ? "Gemini API Limit"
+                  {reviewSubFilter === "llm_error"
+                    ? "LLM API Error"
                     : "Needs Human Review"}
                   <button
                     type="button"
@@ -747,6 +858,25 @@ export function DashboardClient() {
                     <X className="h-3 w-3" />
                   </button>
                 </span>
+              )}
+
+              {/* Rerun All button appears ONLY when listing LLM API Error leads */}
+              {showingLlmErrorList && displayedLeads.length > 0 && (
+                <button
+                  type="button"
+                  disabled={rerunningAll}
+                  onClick={handleRerunAllLlmErrors}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white shadow-2xs transition hover:bg-rose-700 disabled:opacity-60"
+                >
+                  {rerunningAll ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RotateCcw className="h-3 w-3" />
+                  )}
+                  {rerunningAll && rerunAllProgress
+                    ? `Rerunning ${rerunAllProgress.done}/${rerunAllProgress.total}...`
+                    : `Rerun All (${displayedLeads.length})`}
+                </button>
               )}
             </div>
 
@@ -1020,12 +1150,31 @@ export function DashboardClient() {
                           <StatusPill status={lead.status} />
                         </td>
 
-                        {/* Interactive Webhook Action Button */}
+                        {/* Interactive Webhook Action Button (plus Rerun ONLY in LLM API Error view) */}
                         <td
                           className="px-4 py-3.5"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {webhookUrl && lead.webhook_status === "DELIVERED" ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {showingLlmErrorList && (
+                              <button
+                                type="button"
+                                disabled={
+                                  Boolean(rerunningIds[lead.id]) || rerunningAll
+                                }
+                                onClick={(e) => handleRerunSingleLead(e, lead)}
+                                title="Rerun extraction, enrichment, and triage for this lead"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 shadow-2xs transition hover:bg-rose-600 hover:text-white disabled:opacity-50"
+                              >
+                                {rerunningIds[lead.id] ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="h-3 w-3" />
+                                )}
+                                {rerunningIds[lead.id] ? "Rerunning..." : "Rerun"}
+                              </button>
+                            )}
+                            {webhookUrl && lead.webhook_status === "DELIVERED" ? (
                             <button
                               type="button"
                               disabled={isSending}
@@ -1077,6 +1226,7 @@ export function DashboardClient() {
                               {isSending ? "Sending..." : "Send Webhook"}
                             </button>
                           )}
+                          </div>
                         </td>
 
                         {/* Inspect -> jumps straight to bottom Execution Trace */}
@@ -1141,6 +1291,7 @@ export function DashboardClient() {
           setReviewSubFilter(nextFilter);
         }}
         onInspectLead={(lead) => openLeadDrawer(lead, "top")}
+        onLeadsChanged={fetchLeads}
       />
 
       <SettingsModal

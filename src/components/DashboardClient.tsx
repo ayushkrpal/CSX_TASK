@@ -779,7 +779,7 @@ export function DashboardClient() {
                             >
                               <Globe className="h-3 w-3" />
                               {lead.enrichment?.website_live
-                                ? `Website Live (${lead.enrichment.website_status_code})`
+                                ? "Website Live"
                                 : "No Website"}
                             </span>
                           </div>

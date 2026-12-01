@@ -1,0 +1,328 @@
+import { ExtractedLeadSchema, type ExtractedLead } from "./schemas";
+
+export interface ExtractionOutcome {
+  extracted: ExtractedLead;
+  provider: string;
+  retried: boolean;
+  failed: boolean;
+  error?: string;
+}
+
+const SYSTEM_PROMPT = `You are a strict B2B lead extraction engine.
+Given an unstructured inbound message (from email, contact form, DM, or call transcript), extract ONLY factual information present in the text.
+
+Return ONLY a valid JSON object matching this exact schema:
+{
+  "contact_name": string | null,
+  "email": string | null,
+  "company_name": string | null,
+  "company_domain": string | null,
+  "intent": "SALES" | "PARTNERSHIP" | "SUPPORT" | "SPAM" | "UNKNOWN",
+  "urgency": "HIGH" | "MEDIUM" | "LOW",
+  "budget": string | null,
+  "summary": string,
+  "confidence_score": number (between 0 and 1),
+  "missing_fields": string[]
+}
+
+STRICT RULES:
+1. NEVER hallucinate or guess missing details. If a field is not explicitly present in the message, return null.
+2. Do not invent a company_domain from a personal email like gmail.com or yahoo.com. If the sender uses a corporate email like neha@freightpulse.com, you may extract "freightpulse.com" as company_domain.
+3. List every null field among ["contact_name", "email", "company_name", "company_domain", "budget"] inside "missing_fields".
+4. Classify obvious promotional blasts, scams, gibberish, or irrelevant messages as intent "SPAM".
+5. Classify existing-customer bugs, billing issues, or help tickets as intent "SUPPORT".
+6. Keep "summary" to 1-2 concise factual sentences.
+7. Output raw JSON only, with no markdown fences or commentary.`;
+
+function stripCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced && fenced[1]) {
+    return fenced[1].trim();
+  }
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
+}
+
+function normalizeNullableString(val: unknown): string | null {
+  if (typeof val !== "string") return null;
+  const trimmed = val.trim();
+  if (
+    !trimmed ||
+    trimmed.toLowerCase() === "null" ||
+    trimmed.toLowerCase() === "none" ||
+    trimmed.toLowerCase() === "n/a" ||
+    trimmed.toLowerCase() === "unknown"
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+function normalizeRawExtraction(parsed: unknown): unknown {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return parsed;
+  }
+  const obj = parsed as Record<string, unknown>;
+  const contact_name = normalizeNullableString(obj.contact_name);
+  const email = normalizeNullableString(obj.email);
+  const company_name = normalizeNullableString(obj.company_name);
+  const company_domain = normalizeNullableString(obj.company_domain);
+  const budget = normalizeNullableString(obj.budget);
+
+  const computedMissing = new Set<string>(
+    Array.isArray(obj.missing_fields)
+      ? obj.missing_fields.filter((x): x is string => typeof x === "string")
+      : []
+  );
+
+  const checkNullFields: Array<[string, string | null]> = [
+    ["contact_name", contact_name],
+    ["email", email],
+    ["company_name", company_name],
+    ["company_domain", company_domain],
+    ["budget", budget],
+  ];
+
+  for (const [key, value] of checkNullFields) {
+    if (value === null) {
+      computedMissing.add(key);
+    } else {
+      computedMissing.delete(key);
+    }
+  }
+
+  let confidence: unknown = obj.confidence_score;
+  if (typeof confidence === "string") {
+    const num = Number(confidence);
+    if (!Number.isNaN(num)) confidence = num;
+  }
+  if (typeof confidence === "number") {
+    const scaled =
+      confidence > 1 && confidence <= 100 ? confidence / 100 : confidence;
+    confidence = Math.max(0, Math.min(1, Number(scaled.toFixed(2))));
+  }
+
+  return {
+    contact_name,
+    email,
+    company_name,
+    company_domain,
+    intent:
+      typeof obj.intent === "string" ? obj.intent.trim().toUpperCase() : obj.intent,
+    urgency:
+      typeof obj.urgency === "string"
+        ? obj.urgency.trim().toUpperCase()
+        : obj.urgency,
+    budget,
+    summary:
+      typeof obj.summary === "string" && obj.summary.trim()
+        ? obj.summary.trim()
+        : "Inbound lead message received.",
+    confidence_score: confidence,
+    missing_fields: Array.from(computedMissing),
+  };
+}
+
+async function callGemini(userPrompt: string): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("GEMINI_API_KEY not configured");
+
+  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: SYSTEM_PROMPT }],
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: userPrompt }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: "application/json",
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Gemini API HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const data = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
+
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+      throw new Error("Gemini returned empty response text");
+    }
+    return text;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function callGroq(userPrompt: string): Promise<string> {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) throw new Error("GROQ_API_KEY not configured");
+
+  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: userPrompt },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Groq API HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = data.choices?.[0]?.message?.content;
+    if (!text) {
+      throw new Error("Groq returned empty response content");
+    }
+    return text;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function invokeConfiguredLlm(
+  prompt: string
+): Promise<{ text: string; provider: string }> {
+  const hasGemini = Boolean(process.env.GEMINI_API_KEY);
+  const hasGroq = Boolean(process.env.GROQ_API_KEY);
+
+  if (!hasGemini && !hasGroq) {
+    throw new Error(
+      "No LLM API key configured. Set GEMINI_API_KEY or GROQ_API_KEY in environment variables."
+    );
+  }
+
+  if (hasGemini) {
+    try {
+      const text = await callGemini(prompt);
+      return { text, provider: `gemini:${process.env.GEMINI_MODEL || "gemini-2.5-flash"}` };
+    } catch (geminiErr) {
+      if (hasGroq) {
+        const text = await callGroq(prompt);
+        return { text, provider: `groq:${process.env.GROQ_MODEL || "llama-3.3-70b-versatile"}` };
+      }
+      throw geminiErr;
+    }
+  }
+
+  const text = await callGroq(prompt);
+  return { text, provider: `groq:${process.env.GROQ_MODEL || "llama-3.3-70b-versatile"}` };
+}
+
+function buildFallbackExtraction(rawText: string): ExtractedLead {
+  const snippet = rawText.trim().slice(0, 140);
+  return {
+    contact_name: null,
+    email: null,
+    company_name: null,
+    company_domain: null,
+    intent: "UNKNOWN",
+    urgency: "LOW",
+    budget: null,
+    summary: `Automatic extraction unavailable; manual review required. Preview: "${snippet}"`,
+    confidence_score: 0,
+    missing_fields: [
+      "contact_name",
+      "email",
+      "company_name",
+      "company_domain",
+      "budget",
+    ],
+  };
+}
+
+export async function extractLeadWithValidation(
+  rawText: string,
+  source: string
+): Promise<ExtractionOutcome> {
+  const basePrompt = `Source channel: ${source}\n\nRaw message:\n"""\n${rawText}\n"""`;
+  let lastError = "Unknown extraction error";
+  let providerUsed = "none";
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const prompt =
+      attempt === 1
+        ? basePrompt
+        : `${basePrompt}\n\nYour previous response failed JSON schema validation with error: ${lastError}. Return ONLY a strictly valid JSON object matching the schema.`;
+
+    try {
+      const { text, provider } = await invokeConfiguredLlm(prompt);
+      providerUsed = provider;
+      const cleaned = stripCodeFences(text);
+      const parsedJson = JSON.parse(cleaned);
+      const normalized = normalizeRawExtraction(parsedJson);
+      const validated = ExtractedLeadSchema.safeParse(normalized);
+
+      if (validated.success) {
+        return {
+          extracted: validated.data,
+          provider: providerUsed,
+          retried: attempt > 1,
+          failed: false,
+        };
+      }
+
+      lastError = validated.error.issues
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; ");
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return {
+    extracted: buildFallbackExtraction(rawText),
+    provider: providerUsed,
+    retried: true,
+    failed: true,
+    error: lastError,
+  };
+}

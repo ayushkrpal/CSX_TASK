@@ -108,13 +108,19 @@ export function DashboardClient() {
     setDrawerNonce((n) => n + 1);
   }
   const [webhookUrl, setWebhookUrl] = useState<string | null>(null);
-  const [origin, setOrigin] = useState("https://csx-task.vercel.app");
+  const LIVE_API_ORIGIN = "https://csx-task.vercel.app";
+  const [origin, setOrigin] = useState(LIVE_API_ORIGIN);
   const [sendingWebhookIds, setSendingWebhookIds] = useState<Record<string, boolean>>({});
   const [toast, setToast] = useState<ToastState | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (
+      typeof window !== "undefined" &&
+      !window.location.hostname.includes("localhost") &&
+      window.location.hostname !== "127.0.0.1"
+    ) {
       setOrigin(window.location.origin);
     }
   }, []);
@@ -304,6 +310,16 @@ export function DashboardClient() {
       await navigator.clipboard.writeText(curlSnippet);
       setCopiedCurl(true);
       setTimeout(() => setCopiedCurl(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  async function handleCopyEndpointUrl() {
+    try {
+      await navigator.clipboard.writeText(`${origin}/api/ingest`);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 1800);
     } catch {
       // ignore clipboard errors
     }
@@ -501,30 +517,51 @@ export function DashboardClient() {
             )}
             {intakeTab === "api" && (
               <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-slate-600">
-                    Push leads directly from external apps or scripts to{" "}
-                    <code className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/70">
-                      POST {origin}/api/ingest
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="rounded-md bg-emerald-600 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                      POST
+                    </span>
+                    <code className="truncate font-mono text-xs font-semibold text-slate-800">
+                      {origin}/api/ingest
                     </code>
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleCopyCurl}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    {copiedCurl ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy cURL
-                      </>
-                    )}
-                  </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyEndpointUrl}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      {copiedUrl ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          Copied URL
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy URL
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyCurl}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                    >
+                      {copiedCurl ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          Copied cURL
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy cURL
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
                 <pre className="overflow-x-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100 shadow-inner">
                   {curlSnippet}
@@ -670,54 +707,33 @@ export function DashboardClient() {
                           </div>
                         </td>
 
-                        {/* Signal (Intent, Urgency, Confidence) -> opens top of card */}
+                        {/* Signal (Clean Intent + Confidence Bar only) -> opens top of card */}
                         <td
                           className="px-4 py-3.5 transition-colors hover:bg-indigo-100/30"
-                          title="Open top of lead details"
+                          title="Click to view full signal details"
                           onClick={(e) => {
                             e.stopPropagation();
                             openLeadDrawer(lead, "top");
                           }}
                         >
-                          <div className="flex items-center gap-1.5">
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                              {lead.extracted?.intent || "UNKNOWN"}
-                            </span>
-                            <span
-                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                                lead.extracted?.urgency === "HIGH"
-                                  ? "bg-rose-100 text-rose-700"
-                                  : lead.extracted?.urgency === "MEDIUM"
-                                  ? "bg-amber-100 text-amber-700"
-                                  : "bg-slate-100 text-slate-500"
+                          <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-slate-700">
+                            {lead.extracted?.intent || "UNKNOWN"}
+                          </span>
+                          <div className="mt-2 h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className={`h-full rounded-full ${
+                                confPct >= 75
+                                  ? "bg-emerald-500"
+                                  : confPct >= 45
+                                  ? "bg-amber-500"
+                                  : "bg-rose-400"
                               }`}
-                            >
-                              {lead.extracted?.urgency || "LOW"}
-                            </span>
-                          </div>
-                          <div className="mt-2 flex items-center gap-2">
-                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
-                              <div
-                                className={`h-full rounded-full ${
-                                  confPct >= 75
-                                    ? "bg-emerald-500"
-                                    : confPct >= 45
-                                    ? "bg-amber-500"
-                                    : "bg-rose-400"
-                                }`}
-                                style={{ width: `${confPct}%` }}
-                              />
-                            </div>
-                            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                              {confPct}%
-                            </span>
-                            <span className="text-[10px] uppercase text-slate-400">
-                              {lead.source}
-                            </span>
+                              style={{ width: `${confPct}%` }}
+                            />
                           </div>
                         </td>
 
-                        {/* Live Verification -> jumps directly to Live External Enrichment */}
+                        {/* Live Verification (All 3 indicators clearly shown together) -> jumps to Live External Enrichment */}
                         <td
                           className="px-4 py-3.5 transition-colors hover:bg-indigo-100/30"
                           title="Jump to Live External Enrichment"
@@ -726,34 +742,43 @@ export function DashboardClient() {
                             openLeadDrawer(lead, "enrichment");
                           }}
                         >
-                          <div className="flex flex-col gap-1.5 text-xs">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${
                                 lead.enrichment?.domain_valid
-                                  ? lead.enrichment?.is_free_email
-                                    ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200/70"
-                                    : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70"
-                                  : "bg-slate-50 text-slate-400 ring-1 ring-slate-200/70"
+                                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80"
+                                  : "bg-slate-50 text-slate-400 ring-1 ring-slate-200/80"
                               }`}
                             >
                               <Mail className="h-3 w-3" />
-                              {lead.enrichment?.domain_valid
-                                ? lead.enrichment?.is_free_email
-                                  ? "Free Email"
-                                  : "MX Verified"
-                                : "No MX"}
+                              {lead.enrichment?.domain_valid ? "MX Valid" : "No MX"}
                             </span>
                             <span
-                              className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                              className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                                !lead.extracted?.email
+                                  ? "bg-slate-50 text-slate-400 ring-1 ring-slate-200/80"
+                                  : lead.enrichment?.is_free_email
+                                  ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80"
+                                  : "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80"
+                              }`}
+                            >
+                              {!lead.extracted?.email
+                                ? "No Email"
+                                : lead.enrichment?.is_free_email
+                                ? "Free Email"
+                                : "Work Email"}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${
                                 lead.enrichment?.website_live
-                                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70"
-                                  : "bg-slate-50 text-slate-400 ring-1 ring-slate-200/70"
+                                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80"
+                                  : "bg-slate-50 text-slate-400 ring-1 ring-slate-200/80"
                               }`}
                             >
                               <Globe className="h-3 w-3" />
                               {lead.enrichment?.website_live
-                                ? `Live (${lead.enrichment.website_status_code})`
-                                : "Unverified"}
+                                ? `Site ${lead.enrichment.website_status_code}`
+                                : "No Site"}
                             </span>
                           </div>
                         </td>

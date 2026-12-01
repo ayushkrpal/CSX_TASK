@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Loader2,
   Send,
@@ -12,6 +12,8 @@ import {
   MessageSquare,
   PhoneCall,
   X,
+  Mic,
+  Square,
 } from "lucide-react";
 import { SAMPLE_PRESETS } from "./presets";
 
@@ -27,6 +29,27 @@ interface IngestFeedback {
   duplicate?: boolean;
 }
 
+interface BrowserSpeechRecognitionEvent {
+  resultIndex: number;
+  results: ArrayLike<{
+    isFinal: boolean;
+    0: { transcript: string };
+  }>;
+}
+
+interface BrowserSpeechRecognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
 const SOURCE_OPTIONS = [
   { id: "email", label: "Email", icon: Mail },
   { id: "form", label: "Contact Form", icon: FileText },
@@ -39,9 +62,108 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
   const [rawText, setRawText] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<IngestFeedback | null>(null);
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [interimText, setInterimText] = useState("");
+
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    if (win.SpeechRecognition || win.webkitSpeechRecognition) {
+      setVoiceSupported(true);
+    }
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  function stopVoice() {
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    setListening(false);
+    setInterimText("");
+  }
+
+  function toggleVoice() {
+    if (listening) {
+      stopVoice();
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Ctor) return;
+
+    setFeedback(null);
+    const recognition = new Ctor();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+
+    recognition.onresult = (event) => {
+      let finalChunk = "";
+      let interimChunk = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const transcript = res[0]?.transcript || "";
+        if (res.isFinal) {
+          finalChunk += transcript;
+        } else {
+          interimChunk += transcript;
+        }
+      }
+      if (finalChunk.trim()) {
+        setRawText((prev) => {
+          const prefix = prev.trim().length > 0 ? `${prev.trim()} ` : "";
+          return `${prefix}${finalChunk.trim()}`;
+        });
+      }
+      setInterimText(interimChunk);
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setFeedback({
+          type: "error",
+          message:
+            "Microphone access was blocked. Allow microphone permission in your browser and try again.",
+        });
+      } else if (event.error !== "aborted" && event.error !== "no-speech") {
+        setFeedback({
+          type: "error",
+          message: `Voice input error: ${event.error}`,
+        });
+      }
+      stopVoice();
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+      setInterimText("");
+      recognitionRef.current = null;
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setListening(true);
+    } catch {
+      stopVoice();
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (listening) stopVoice();
+
     if (!rawText.trim()) {
       setFeedback({
         type: "error",
@@ -90,6 +212,10 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
     }
   }
 
+  const displayedText = interimText
+    ? `${rawText}${rawText && !rawText.endsWith(" ") ? " " : ""}${interimText}`
+    : rawText;
+
   return (
     <div className="space-y-4">
       {/* Sample Presets Bar */}
@@ -110,6 +236,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
               key={preset.id}
               type="button"
               onClick={() => {
+                if (listening) stopVoice();
                 setSource(preset.source);
                 setRawText(preset.raw_text);
                 setFeedback(null);
@@ -129,7 +256,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
       <form onSubmit={handleSubmit} className="space-y-3.5">
         {/* Source Channel Pills */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-slate-500 mr-1">
+          <span className="mr-1 text-xs font-semibold text-slate-500">
             Source:
           </span>
           {SOURCE_OPTIONS.map((opt) => {
@@ -157,24 +284,61 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
         <div className="relative">
           <textarea
             rows={4}
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder="Paste unstructured lead text here (messy email, half-filled form, DM, or call transcript)..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-sm leading-relaxed text-slate-800 placeholder-slate-400 shadow-inner transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/10"
+            value={displayedText}
+            onChange={(e) => {
+              if (listening) stopVoice();
+              setRawText(e.target.value);
+            }}
+            placeholder={
+              listening
+                ? "Listening... speak your lead message clearly."
+                : "Paste unstructured lead text here, or click Voice Input to dictate..."
+            }
+            className={`w-full rounded-xl border p-3.5 text-sm leading-relaxed text-slate-800 placeholder-slate-400 shadow-inner transition focus:bg-white focus:outline-none focus:ring-4 ${
+              listening
+                ? "border-rose-400 bg-rose-50/30 focus:border-rose-500 focus:ring-rose-500/15"
+                : "border-slate-200 bg-slate-50/50 focus:border-indigo-500 focus:ring-indigo-500/10"
+            }`}
           />
-          {rawText.length > 0 && (
+          {displayedText.length > 0 && (
             <span className="pointer-events-none absolute bottom-2.5 right-3 font-mono text-[10px] text-slate-400">
-              {rawText.length} characters
+              {displayedText.length} characters
             </span>
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2">
-          {rawText.length > 0 && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {voiceSupported && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={toggleVoice}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold transition disabled:opacity-50 ${
+                listening
+                  ? "bg-rose-600 text-white shadow-sm shadow-rose-600/25 hover:bg-rose-700"
+                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+              }`}
+            >
+              {listening ? (
+                <>
+                  <Square className="h-3 w-3 fill-current animate-pulse" />
+                  Stop Listening
+                </>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5 text-indigo-600" />
+                  Voice Input
+                </>
+              )}
+            </button>
+          )}
+
+          {displayedText.length > 0 && (
             <button
               type="button"
               disabled={submitting}
               onClick={() => {
+                if (listening) stopVoice();
                 setRawText("");
                 setFeedback(null);
               }}
@@ -184,6 +348,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
               Clear
             </button>
           )}
+
           <button
             type="submit"
             disabled={submitting}
@@ -218,7 +383,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
           )}
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2 font-semibold text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
               <span>{feedback.message}</span>
               {feedback.status && (
                 <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-bold shadow-2xs ring-1 ring-slate-200">

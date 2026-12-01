@@ -46,11 +46,7 @@ curl -i -X POST https://csx-task.vercel.app/api/ingest \
    npm install
    ```
 2. **Configure environment variables:**
-   Copy `.env.example` to `.env.local` and fill in your free-tier keys:
-   ```bash
-   cp .env.example .env.local
-   ```
-   Required variables:
+   Create a `.env.local` file in the project root with your free-tier keys:
    - `SUPABASE_URL` — Your Supabase project URL
    - `SUPABASE_SERVICE_ROLE_KEY` — Your Supabase service role key (server-side only)
    - `GEMINI_API_KEY` (and/or `GROQ_API_KEY`) — Free-tier LLM API key

@@ -134,9 +134,7 @@ export function DashboardClient() {
     done: number;
     total: number;
   } | null>(null);
-  const [bulkSendingGroup, setBulkSendingGroup] = useState<
-    "accepted" | "review" | "rejected" | null
-  >(null);
+  const [bulkSendingAccepted, setBulkSendingAccepted] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{
     done: number;
     total: number;
@@ -287,9 +285,7 @@ export function DashboardClient() {
     }
   }
 
-  async function handleBulkWebhookSend(
-    group: "accepted" | "review" | "rejected"
-  ) {
+  async function handleBulkSendAcceptedWebhooks() {
     if (!webhookUrl) {
       showToast({
         type: "info",
@@ -300,16 +296,9 @@ export function DashboardClient() {
       return;
     }
 
-    if (bulkSendingGroup) return;
+    if (bulkSendingAccepted) return;
 
-    const groupLabel =
-      group === "accepted"
-        ? "accepted"
-        : group === "review"
-        ? "under review"
-        : "rejected";
-
-    setBulkSendingGroup(group);
+    setBulkSendingAccepted(true);
     setBulkProgress(null);
 
     try {
@@ -320,22 +309,17 @@ export function DashboardClient() {
       }
 
       const allLeads = (data.leads || []) as LeadRecord[];
-      const targets = allLeads.filter((lead) => {
-        if (lead.webhook_status === "DELIVERED") return false;
-        if (group === "accepted") {
-          return lead.status === "AUTO_QUALIFIED" || lead.status === "APPROVED";
-        }
-        if (group === "review") {
-          return lead.status === "NEEDS_REVIEW";
-        }
-        return lead.status === "REJECTED";
-      });
+      const targets = allLeads.filter(
+        (lead) =>
+          lead.webhook_status !== "DELIVERED" &&
+          (lead.status === "AUTO_QUALIFIED" || lead.status === "APPROVED")
+      );
 
       if (targets.length === 0) {
         showToast({
           type: "info",
-          title: `No pending ${groupLabel} webhooks`,
-          detail: "All leads in this category have already been delivered.",
+          title: "No pending accepted webhooks",
+          detail: "All accepted leads have already been delivered.",
         });
         return;
       }
@@ -374,8 +358,8 @@ export function DashboardClient() {
         type: failed === 0 ? "success" : delivered > 0 ? "info" : "error",
         title:
           failed === 0
-            ? `Sent all ${delivered} ${groupLabel} leads`
-            : `Sent ${delivered} of ${targets.length} ${groupLabel} leads`,
+            ? `Sent all ${delivered} accepted leads`
+            : `Sent ${delivered} of ${targets.length} accepted leads`,
         detail:
           failed > 0
             ? `${failed} delivery attempt${failed === 1 ? "" : "s"} failed — check the Inspector trace for details.`
@@ -384,11 +368,11 @@ export function DashboardClient() {
     } catch (err) {
       showToast({
         type: "error",
-        title: `Failed to send ${groupLabel} webhooks`,
+        title: "Failed to send accepted webhooks",
         detail: err instanceof Error ? err.message : "Unknown error",
       });
     } finally {
-      setBulkSendingGroup(null);
+      setBulkSendingAccepted(false);
       setBulkProgress(null);
     }
   }
@@ -925,68 +909,28 @@ export function DashboardClient() {
             </div>
           </div>
 
-          {/* Bulk Webhook Dispatch Bar — visible only when there are pending webhooks */}
-          {pendingWebhooks.total > 0 && (
+          {/* Bulk Webhook Dispatch Bar — visible only when accepted leads have pending webhooks */}
+          {pendingWebhooks.accepted > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/50 px-5 py-2.5">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
                 <Webhook className="h-3.5 w-3.5 text-indigo-500" />
-                Bulk Send Webhooks:
+                Pending Webhooks:
               </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {pendingWebhooks.accepted > 0 && (
-                  <button
-                    type="button"
-                    disabled={Boolean(bulkSendingGroup)}
-                    onClick={() => handleBulkWebhookSend("accepted")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {bulkSendingGroup === "accepted" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Send className="h-3 w-3" />
-                    )}
-                    {bulkSendingGroup === "accepted" && bulkProgress
-                      ? `Sending ${bulkProgress.done}/${bulkProgress.total}...`
-                      : `Send Accepted (${pendingWebhooks.accepted})`}
-                  </button>
+              <button
+                type="button"
+                disabled={bulkSendingAccepted}
+                onClick={handleBulkSendAcceptedWebhooks}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {bulkSendingAccepted ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3 w-3" />
                 )}
-
-                {pendingWebhooks.review > 0 && (
-                  <button
-                    type="button"
-                    disabled={Boolean(bulkSendingGroup)}
-                    onClick={() => handleBulkWebhookSend("review")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {bulkSendingGroup === "review" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Send className="h-3 w-3" />
-                    )}
-                    {bulkSendingGroup === "review" && bulkProgress
-                      ? `Sending ${bulkProgress.done}/${bulkProgress.total}...`
-                      : `Send Under Review (${pendingWebhooks.review})`}
-                  </button>
-                )}
-
-                {pendingWebhooks.rejected > 0 && (
-                  <button
-                    type="button"
-                    disabled={Boolean(bulkSendingGroup)}
-                    onClick={() => handleBulkWebhookSend("rejected")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/90 px-3 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {bulkSendingGroup === "rejected" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Send className="h-3 w-3" />
-                    )}
-                    {bulkSendingGroup === "rejected" && bulkProgress
-                      ? `Sending ${bulkProgress.done}/${bulkProgress.total}...`
-                      : `Send Rejected (${pendingWebhooks.rejected})`}
-                  </button>
-                )}
-              </div>
+                {bulkSendingAccepted && bulkProgress
+                  ? `Sending ${bulkProgress.done}/${bulkProgress.total}...`
+                  : `Send Accepted (${pendingWebhooks.accepted})`}
+              </button>
             </div>
           )}
 

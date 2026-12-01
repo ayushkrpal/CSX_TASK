@@ -2,8 +2,8 @@
 
 A standalone, open-access B2B lead intake, live enrichment, and deterministic triage platform built with **Next.js 15 (App Router, TypeScript)**, **Tailwind CSS v4**, **Zod**, **Supabase (PostgreSQL)**, and **Gemini / Groq Free-Tier LLMs**.
 
-- **Live Dashboard (No Login Required):** [https://csx-task.vercel.app](https://csx-task.vercel.app)
-- **Live Public Webhook Endpoint:** `POST https://csx-task.vercel.app/api/ingest`
+- **Live Dashboard (No Login Required):** [https://leadflow-ayushkrpal.vercel.app](https://leadflow-ayushkrpal.vercel.app)
+- **Live Public Webhook Endpoint:** `POST https://leadflow-ayushkrpal.vercel.app/api/ingest`
 - **Architecture & Trade-Offs:** [DECISIONS.md](./DECISIONS.md)
 
 ---
@@ -83,7 +83,7 @@ flowchart TD
 ### 1. Valid High-Intent B2B Lead (`201 Created` → `AUTO_QUALIFIED`)
 
 ```bash
-curl -X POST https://csx-task.vercel.app/api/ingest \
+curl -X POST https://leadflow-ayushkrpal.vercel.app/api/ingest \
   -H "Content-Type: application/json" \
   -d '{
     "source": "email",
@@ -94,7 +94,7 @@ curl -X POST https://csx-task.vercel.app/api/ingest \
 ### 2. Validation Guard (`400 Bad Request`)
 
 ```bash
-curl -i -X POST https://csx-task.vercel.app/api/ingest \
+curl -i -X POST https://leadflow-ayushkrpal.vercel.app/api/ingest \
   -H "Content-Type: application/json" \
   -d '{"source": "email", "raw_text": "   "}'
 ```
@@ -103,7 +103,7 @@ curl -i -X POST https://csx-task.vercel.app/api/ingest \
 
 ## Live Stress-Test Summary (100 Concurrent Unique Requests)
 
-Tested live against `https://csx-task.vercel.app/api/ingest` (`10` concurrent workers, `100` unique payloads):
+Tested live against `https://leadflow-ayushkrpal.vercel.app/api/ingest` (`10` concurrent workers, `100` unique payloads):
 
 | Metric | Observed Live Result |
 | --- | --- |

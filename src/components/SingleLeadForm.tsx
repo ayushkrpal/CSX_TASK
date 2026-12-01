@@ -357,12 +357,12 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Analyzing &amp; Triaging...
+                Submitting...
               </>
             ) : (
               <>
                 <Send className="h-3.5 w-3.5" />
-                Ingest &amp; Triage Lead
+                Submit
               </>
             )}
           </button>

@@ -386,12 +386,9 @@ export function DashboardClient() {
       {/* Sticky Top Navbar */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-extrabold tracking-tight text-white shadow-sm shadow-indigo-600/25">
-              LT
-            </div>
-            <h1 className="text-base font-bold tracking-tight text-slate-900">
-              LeadTriage
+          <div className="flex items-center">
+            <h1 className="text-lg font-bold tracking-tight text-slate-900">
+              LeadFlow
             </h1>
           </div>
 

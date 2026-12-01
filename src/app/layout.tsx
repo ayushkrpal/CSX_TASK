@@ -15,7 +15,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LeadTriage — B2B Lead Intake & Triage Pipeline",
+  title: "LeadFlow — Lead Intake & Triage Pipeline",
   description:
     "Ingest unstructured leads from forms, CSVs, and webhooks; extract structured data with LLM validation; enrich via live DNS/HTTP checks; and triage deterministically.",
 };

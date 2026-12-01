@@ -34,7 +34,7 @@ export async function runLeadPipeline(
     step: "ingest_received",
     status: "ok",
     timestamp: new Date().toISOString(),
-    message: `Received lead from source "${input.source}" (${input.raw_text.length} chars).`,
+    message: `Received lead from source "${input.source}" (${input.raw_text.length} characters).`,
     details: {
       source: input.source,
       external_id: input.external_id ?? null,

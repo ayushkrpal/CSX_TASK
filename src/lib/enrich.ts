@@ -141,7 +141,7 @@ async function checkWebsiteLive(domain: string): Promise<{
         redirect: "manual",
         signal: controller.signal,
         headers: {
-          "User-Agent": "LeadTriageBot/1.0 (+https://vercel.app)",
+          "User-Agent": "LeadFlowBot/1.0 (+https://vercel.app)",
           Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
         },
       });

@@ -58,6 +58,6 @@ The application is a unified **Next.js 15 (App Router, TypeScript)** deployment 
 ## 4. What I Would Harden Next (With 2 Additional Weeks)
 
 1. **Durable Background Queue:** Move CSV batches and webhook retries onto Upstash QStash or Supabase `pgmq` with exponential backoff so jobs survive tab closes.
-2. **Per-IP Rate Limiting & Signed Webhooks:** Add sliding-window rate limiting (Upstash Redis) on `POST /api/ingest` and HMAC signatures (`X-LeadTriage-Signature`) on outbound webhooks.
+2. **Per-IP Rate Limiting & Signed Webhooks:** Add sliding-window rate limiting (Upstash Redis) on `POST /api/ingest` and HMAC signatures (`X-LeadFlow-Signature`) on outbound webhooks.
 3. **CRM / MCP Integrations & Agentic RAG:** Add `pgvector` RAG against internal ICP/pricing docs for grounded scoring/replies, and connect CRM/Slack MCP servers.
 4. **Automated CI Tests:** Add Vitest unit tests (triage rules, SSRF ranges, Zod normalization) and Playwright E2E tests in GitHub Actions.

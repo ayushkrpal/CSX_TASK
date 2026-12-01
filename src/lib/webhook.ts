@@ -71,7 +71,7 @@ export async function dispatchOutboundWebhook(lead: LeadRecord): Promise<{
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": "LeadTriageWebhook/1.0",
+          "User-Agent": "LeadFlowWebhook/1.0",
         },
         signal: controller.signal,
         body: JSON.stringify(payload),

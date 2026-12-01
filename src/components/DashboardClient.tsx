@@ -794,7 +794,7 @@ export function DashboardClient() {
                           className="px-4 py-3.5"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {lead.webhook_status === "DELIVERED" ? (
+                          {webhookUrl && lead.webhook_status === "DELIVERED" ? (
                             <button
                               type="button"
                               disabled={isSending}
@@ -811,7 +811,7 @@ export function DashboardClient() {
                               )}
                               {isSending ? "Sending..." : "Delivered"}
                             </button>
-                          ) : lead.webhook_status === "FAILED" ? (
+                          ) : webhookUrl && lead.webhook_status === "FAILED" ? (
                             <button
                               type="button"
                               disabled={isSending}

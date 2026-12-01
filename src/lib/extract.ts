@@ -219,11 +219,17 @@ async function callGemini(
   throw lastErr;
 }
 
-async function callGroq(userPrompt: string): Promise<string> {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) throw new Error("GROQ_API_KEY not configured");
+const DEFAULT_GROQ_MODELS = [
+  "openai/gpt-oss-20b",
+  "qwen/qwen3.8-27b",
+  "openai/gpt-oss-120b",
+];
 
-  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+async function callGroqModel(
+  apiKey: string,
+  model: string,
+  userPrompt: string
+): Promise<string> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
 
@@ -248,7 +254,7 @@ async function callGroq(userPrompt: string): Promise<string> {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`Groq API HTTP ${res.status}: ${errText.slice(0, 200)}`);
+      throw new Error(`Groq (${model}) HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
 
     const data = (await res.json()) as {
@@ -256,12 +262,36 @@ async function callGroq(userPrompt: string): Promise<string> {
     };
     const text = data.choices?.[0]?.message?.content;
     if (!text) {
-      throw new Error("Groq returned empty response content");
+      throw new Error(`Groq (${model}) returned empty response content`);
     }
     return text;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function callGroq(
+  userPrompt: string
+): Promise<{ text: string; model: string }> {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) throw new Error("GROQ_API_KEY not configured");
+
+  const preferred = process.env.GROQ_MODEL?.trim();
+  const candidates = Array.from(
+    new Set([...(preferred ? [preferred] : []), ...DEFAULT_GROQ_MODELS])
+  );
+
+  let lastErr: Error = new Error("All Groq models failed");
+  for (const model of candidates) {
+    try {
+      const text = await callGroqModel(apiKey, model, userPrompt);
+      return { text, model };
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  throw lastErr;
 }
 
 async function invokeConfiguredLlm(
@@ -282,15 +312,15 @@ async function invokeConfiguredLlm(
       return { text, provider: `gemini:${model}` };
     } catch (geminiErr) {
       if (hasGroq) {
-        const text = await callGroq(prompt);
-        return { text, provider: `groq:${process.env.GROQ_MODEL || "llama-3.3-70b-versatile"}` };
+        const { text, model } = await callGroq(prompt);
+        return { text, provider: `groq:${model}` };
       }
       throw geminiErr;
     }
   }
 
-  const text = await callGroq(prompt);
-  return { text, provider: `groq:${process.env.GROQ_MODEL || "llama-3.3-70b-versatile"}` };
+  const { text, model } = await callGroq(prompt);
+  return { text, provider: `groq:${model}` };
 }
 
 function buildFallbackExtraction(rawText: string): ExtractedLead {

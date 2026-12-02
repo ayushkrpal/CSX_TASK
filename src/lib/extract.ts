@@ -1,4 +1,5 @@
 import { ExtractedLeadSchema, type ExtractedLead } from "./schemas";
+import { isFreeEmailDomain, sanitizeDomain } from "./security";
 
 export interface ExtractionOutcome {
   extracted: ExtractedLead;
@@ -27,7 +28,7 @@ Return ONLY a valid JSON object matching this exact schema:
 
 STRICT RULES:
 1. NEVER hallucinate or guess missing details. If a field is not explicitly present in the message, return null.
-2. Do not invent a company_domain from a personal email like gmail.com or yahoo.com. If the sender uses a corporate email like neha@freightpulse.com, you may extract "freightpulse.com" as company_domain.
+2. If the message explicitly mentions a website or domain (e.g., "udemy.com", "https://acme.io", "www.company.co"), ALWAYS extract its clean domain into company_domain. Do not invent a company_domain from a personal email like gmail.com or yahoo.com. If no website is explicitly mentioned and the sender uses a corporate email like neha@freightpulse.com, you may extract "freightpulse.com" as company_domain.
 3. List every null field among ["contact_name", "email", "company_name", "company_domain", "budget"] inside "missing_fields".
 4. Classify obvious promotional blasts, scams, gibberish, or irrelevant messages as intent "SPAM".
 5. Classify existing-customer bugs, billing issues, or help tickets as intent "SUPPORT".
@@ -63,7 +64,23 @@ function normalizeNullableString(val: unknown): string | null {
   return trimmed;
 }
 
-function normalizeRawExtraction(parsed: unknown): unknown {
+const EXPLICIT_DOMAIN_REGEX =
+  /\b(?:https?:\/\/)?(?:www\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:ac\.in|co\.uk|co\.in|com\.au|com|io|ai|co|org|net|app|dev|tech|in|uk|us|ca|de|fr|edu|gov|xyz|cloud|software|agency|studio|shop|store|site|me|tv|gg|vc|so|to|ly|sh|ch|eu|au|sg|jp|kr))\b/i;
+
+function extractExplicitDomainFromText(rawText: string): string | null {
+  // Strip email addresses first so email domains are not mistaken for explicit websites
+  const withoutEmails = rawText.replace(
+    /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi,
+    " "
+  );
+  const match = withoutEmails.match(EXPLICIT_DOMAIN_REGEX);
+  if (!match?.[1]) return null;
+  const cleaned = sanitizeDomain(match[1]);
+  if (!cleaned || isFreeEmailDomain(cleaned)) return null;
+  return cleaned;
+}
+
+function normalizeRawExtraction(parsed: unknown, rawText?: string): unknown {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return parsed;
   }
@@ -71,7 +88,10 @@ function normalizeRawExtraction(parsed: unknown): unknown {
   const contact_name = normalizeNullableString(obj.contact_name);
   const email = normalizeNullableString(obj.email);
   const company_name = normalizeNullableString(obj.company_name);
-  const company_domain = normalizeNullableString(obj.company_domain);
+  let company_domain = normalizeNullableString(obj.company_domain);
+  if (!company_domain && rawText) {
+    company_domain = extractExplicitDomainFromText(rawText);
+  }
   const budget = normalizeNullableString(obj.budget);
 
   const computedMissing = new Set<string>(
@@ -364,7 +384,7 @@ export async function extractLeadWithValidation(
       providerUsed = provider;
       const cleaned = stripCodeFences(text);
       const parsedJson = JSON.parse(cleaned);
-      const normalized = normalizeRawExtraction(parsedJson);
+      const normalized = normalizeRawExtraction(parsedJson, rawText);
       const validated = ExtractedLeadSchema.safeParse(normalized);
 
       if (validated.success) {

@@ -212,11 +212,11 @@ export function LeadDetailDrawer({
           )}
 
           {/* Routing Reason */}
-          <section className="rounded-xl border border-indigo-200/70 bg-indigo-50/60 p-4">
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+          <section className="rounded-xl border border-slate-200 bg-slate-100/70 p-4">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
               Deterministic Routing Decision
             </h3>
-            <p className="mt-1 text-sm leading-relaxed text-indigo-950">
+            <p className="mt-1 text-sm leading-relaxed text-slate-950">
               {lead.routing_reason}
             </p>
           </section>
@@ -236,7 +236,7 @@ export function LeadDetailDrawer({
             ref={statusRef}
             className={`space-y-3 rounded-xl border p-4 transition-all ${
               highlighted === "status"
-                ? "border-indigo-400 ring-2 ring-indigo-500/20 bg-indigo-50/20"
+                ? "border-slate-900 ring-2 ring-slate-900/15 bg-slate-50"
                 : "border-slate-200/80"
             }`}
           >
@@ -244,7 +244,7 @@ export function LeadDetailDrawer({
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Structured Extraction{" "}
                 {isReviewable && (
-                  <span className="ml-1 font-semibold normal-case text-indigo-600">
+                  <span className="ml-1 font-semibold normal-case text-slate-900">
                     (Editable for review)
                   </span>
                 )}
@@ -400,7 +400,7 @@ export function LeadDetailDrawer({
             ref={enrichmentRef}
             className={`space-y-3 rounded-xl border p-4 transition-all ${
               highlighted === "enrichment"
-                ? "border-indigo-400 ring-2 ring-indigo-500/20 bg-indigo-50/20"
+                ? "border-slate-900 ring-2 ring-slate-900/15 bg-slate-50"
                 : "border-slate-200/80"
             }`}
           >
@@ -483,7 +483,7 @@ export function LeadDetailDrawer({
                 type="button"
                 disabled={savingAction !== null}
                 onClick={handleRetryWebhook}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-indigo-700 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-slate-800 disabled:opacity-60"
               >
                 {savingAction === "retry" ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -543,7 +543,7 @@ export function LeadDetailDrawer({
             ref={traceRef}
             className={`space-y-3 rounded-xl p-1 transition-all ${
               highlighted === "trace"
-                ? "ring-2 ring-indigo-500/25 bg-indigo-50/20 p-3"
+                ? "ring-2 ring-slate-900/20 bg-slate-50 p-3"
                 : ""
             }`}
           >

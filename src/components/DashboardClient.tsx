@@ -881,7 +881,7 @@ export function DashboardClient() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search contact, company, email..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/10 sm:w-60"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 transition focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-4 focus:ring-slate-900/10 sm:w-60"
                 />
               </div>
 
@@ -913,7 +913,7 @@ export function DashboardClient() {
           {pendingWebhooks.accepted > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/50 px-5 py-2.5">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                <Webhook className="h-3.5 w-3.5 text-indigo-500" />
+                <Webhook className="h-3.5 w-3.5 text-slate-900" />
                 Pending Webhooks:
               </span>
               <button
@@ -960,7 +960,7 @@ export function DashboardClient() {
                       colSpan={6}
                       className="px-5 py-16 text-center text-sm text-slate-500"
                     >
-                      <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-indigo-500" />
+                      <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-slate-900" />
                       Loading leads from Supabase...
                     </td>
                   </tr>
@@ -983,7 +983,7 @@ export function DashboardClient() {
                       <tr
                         key={lead.id}
                         onClick={() => openLeadDrawer(lead, "top")}
-                        className="group cursor-pointer transition-colors hover:bg-indigo-50/35"
+                        className="group cursor-pointer transition-colors hover:bg-slate-50/90"
                       >
                         {/* Lead & Summary -> opens top */}
                         <td className="px-5 py-3.5">
@@ -1020,7 +1020,7 @@ export function DashboardClient() {
 
                         {/* Signal (Clean Intent + Confidence Bar only) -> opens top of card */}
                         <td
-                          className="px-4 py-3.5 transition-colors hover:bg-indigo-100/30"
+                          className="px-4 py-3.5 transition-colors hover:bg-slate-100/70"
                           title="Click to view full signal details"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1046,7 +1046,7 @@ export function DashboardClient() {
 
                         {/* Live Verification (All 3 indicators clearly shown together) -> jumps to Live External Enrichment */}
                         <td
-                          className="px-4 py-3.5 transition-colors hover:bg-indigo-100/30"
+                          className="px-4 py-3.5 transition-colors hover:bg-slate-100/70"
                           title="Jump to Live External Enrichment"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1072,7 +1072,7 @@ export function DashboardClient() {
                                   ? "bg-slate-50 text-slate-400 ring-1 ring-slate-200/80"
                                   : lead.enrichment?.is_free_email
                                   ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80"
-                                  : "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80"
+                                  : "bg-slate-100 text-slate-900 ring-1 ring-slate-300/80"
                               }`}
                             >
                               {!lead.extracted?.email
@@ -1098,7 +1098,7 @@ export function DashboardClient() {
 
                         {/* Triage Status -> jumps to Review / Status Actions */}
                         <td
-                          className="px-4 py-3.5 transition-colors hover:bg-indigo-100/30"
+                          className="px-4 py-3.5 transition-colors hover:bg-slate-100/70"
                           title="Jump to Review & Status Actions"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1174,7 +1174,7 @@ export function DashboardClient() {
                                 handleInstantWebhookSend(e, lead)
                               }
                               title="Click to send this lead to your outbound webhook immediately"
-                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50/90 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-600 hover:text-white active:scale-[0.98] disabled:opacity-60"
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-900 shadow-2xs transition hover:border-slate-950 hover:bg-slate-950 hover:text-white active:scale-[0.98] disabled:opacity-60"
                             >
                               {isSending ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1189,14 +1189,14 @@ export function DashboardClient() {
 
                         {/* Inspect -> jumps straight to bottom Execution Trace */}
                         <td
-                          className="px-4 py-3.5 text-right transition-colors hover:bg-indigo-100/30"
+                          className="px-4 py-3.5 text-right transition-colors hover:bg-slate-100/70"
                           title="Jump to Execution Trace"
                           onClick={(e) => {
                             e.stopPropagation();
                             openLeadDrawer(lead, "trace");
                           }}
                         >
-                          <span className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 transition group-hover:bg-indigo-100/70 group-hover:text-indigo-700">
+                          <span className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 transition group-hover:bg-slate-200/80 group-hover:text-slate-950">
                             Inspect
                             <ChevronRight className="h-3.5 w-3.5" />
                           </span>
@@ -1219,7 +1219,7 @@ export function DashboardClient() {
           ) : toast.type === "error" ? (
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
           ) : (
-            <Webhook className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" />
+            <Webhook className="mt-0.5 h-5 w-5 shrink-0 text-slate-900" />
           )}
           <div className="min-w-0">
             <div className="text-xs font-bold text-slate-900">{toast.title}</div>

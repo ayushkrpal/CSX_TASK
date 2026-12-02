@@ -281,7 +281,7 @@ export function NeedsReviewModal({
         </div>
 
         {statusMessage && (
-          <div className="border-b border-indigo-100 bg-indigo-50/70 px-5 py-2 text-xs font-medium text-indigo-800">
+          <div className="border-b border-slate-200 bg-slate-100/80 px-5 py-2 text-xs font-medium text-slate-900">
             {statusMessage}
           </div>
         )}
@@ -290,7 +290,7 @@ export function NeedsReviewModal({
         <div className="flex-1 overflow-y-auto p-4">
           {loading ? (
             <div className="flex items-center justify-center py-12 text-xs text-slate-500">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin text-indigo-500" />
+              <Loader2 className="mr-2 h-4 w-4 animate-spin text-slate-900" />
               Loading Needs Review leads...
             </div>
           ) : visibleLeads.length === 0 ? (
@@ -305,7 +305,7 @@ export function NeedsReviewModal({
                 return (
                   <div
                     key={lead.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 transition hover:border-indigo-200 hover:bg-indigo-50/20"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 transition hover:border-slate-400 hover:bg-slate-50"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +339,7 @@ export function NeedsReviewModal({
                           type="button"
                           disabled={isRerunning || rerunningAll}
                           onClick={() => handleRerunSingle(lead)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-600 hover:text-white disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-900 transition hover:bg-slate-950 hover:text-white disabled:opacity-50"
                         >
                           {isRerunning ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -356,7 +356,7 @@ export function NeedsReviewModal({
                           onClose();
                           onInspectLead(lead);
                         }}
-                        className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                        className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-400 hover:text-slate-950"
                       >
                         Inspect
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -407,7 +407,7 @@ export function NeedsReviewModal({
                 onApplyFilter(selectedTab);
                 onClose();
               }}
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-indigo-700"
+              className="rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-slate-800"
             >
               Show in Main Table
             </button>

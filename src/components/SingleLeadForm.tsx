@@ -221,7 +221,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
       {/* Sample Presets Bar */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-          <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+          <Sparkles className="h-3.5 w-3.5 text-slate-900" />
           Quick test presets:
         </span>
         {SAMPLE_PRESETS.map((preset) => {
@@ -241,11 +241,11 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
                 setRawText(preset.raw_text);
                 setFeedback(null);
               }}
-              className="group inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-slate-50/80 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700"
+              className="group inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-slate-50/80 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 hover:text-slate-950"
             >
               <span className={`h-1.5 w-1.5 rounded-full ${dotColor}`} />
               <span>{preset.label}</span>
-              <span className="text-[11px] text-slate-400 group-hover:text-indigo-500">
+              <span className="text-[11px] text-slate-400 group-hover:text-slate-600">
                 {preset.badge}
               </span>
             </button>
@@ -297,7 +297,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
             className={`w-full rounded-xl border p-3.5 text-sm leading-relaxed text-slate-800 placeholder-slate-400 shadow-inner transition focus:bg-white focus:outline-none focus:ring-4 ${
               listening
                 ? "border-rose-400 bg-rose-50/30 focus:border-rose-500 focus:ring-rose-500/15"
-                : "border-slate-200 bg-slate-50/50 focus:border-indigo-500 focus:ring-indigo-500/10"
+                : "border-slate-200 bg-slate-50/50 focus:border-slate-900 focus:ring-slate-900/10"
             }`}
           />
           {displayedText.length > 0 && (
@@ -326,7 +326,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
                 </>
               ) : (
                 <>
-                  <Mic className="h-3.5 w-3.5 text-indigo-600" />
+                  <Mic className="h-3.5 w-3.5 text-slate-900" />
                   Voice Input
                 </>
               )}
@@ -352,7 +352,7 @@ export function SingleLeadForm({ onLeadIngested }: SingleLeadFormProps) {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-slate-950/20 transition hover:bg-slate-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? (
               <>
